@@ -18,6 +18,7 @@ TIERS = {
     "email_inbox": "auto", "email_read": "auto", "email_important": "auto", "email_reply": "ask",
     "media_control": "log", "play_music": "log", "music_link_phone": "auto", "music_favorites": "log",
     "draft_message": "auto",
+    "list_goals": "auto", "add_goal": "log", "update_goal": "log",
     "echo_test": "ask",
 }
 

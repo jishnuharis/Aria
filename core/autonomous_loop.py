@@ -3,7 +3,7 @@ import random
 import threading
 import time
 from datetime import datetime, timedelta
-from core import memory, mood, state, agent, voice_output, curiosity, trace, proactive, reply_parser, planner, telegram_bridge, reflection, triggers
+from core import memory, mood, state, agent, voice_output, curiosity, trace, proactive, reply_parser, planner, telegram_bridge, reflection, triggers, engagement
 from core.inference import get_reply
 from core.prompt_builder import build_prompt
 
@@ -208,6 +208,7 @@ def _once(on_speak, trigger=None):
     on_speak(reply, new_mood, trace_id)
     telegram_bridge.send_button(reply, [("\U0001F44D", "ack:1"), ("Snooze 1h", "snz:60"), ("Quiet till morning", "snz:morning")], stacked=True)
     proactive.log_sent(kind, reply, reason)
+    engagement.note_surfaced(reply, trace_id)
     _note(f"spoke ({kind})")
     if trigger:
         triggers.mark_done(trigger)

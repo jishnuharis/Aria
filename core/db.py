@@ -78,6 +78,13 @@ _TABLES = [
         id TEXT PRIMARY KEY, seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         sender TEXT, subject TEXT, snippet TEXT,
         important INTEGER DEFAULT 0, notified INTEGER DEFAULT 0)""",
+    """CREATE TABLE IF NOT EXISTS goals (
+        id INTEGER PRIMARY KEY, text TEXT NOT NULL, due_on TEXT, status TEXT DEFAULT 'active', progress TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_checkin_at TIMESTAMP)""",
+    """CREATE TABLE IF NOT EXISTS surfaced (
+        id INTEGER PRIMARY KEY, fact_id INTEGER NOT NULL, trace_id INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, engaged INTEGER, applied INTEGER DEFAULT 0)""",
 ]
 
 _FACT_COLUMNS = {"valid_until": "TIMESTAMP", "kind": "TEXT DEFAULT 'fact'", "pinned": "INTEGER DEFAULT 0",

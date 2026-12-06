@@ -344,51 +344,86 @@ def _mood_valence(mood) -> float:
     return max(-1.0, min(1.0, v))
 
 
-def retrieve_relevant_facts(user_message: str, subject: str = "user", limit: int = 5, core_count: int = 2, core_threshold: float = 0.85, mood=None, mark_vague: bool = False) -> list[str]:
-    con = get_db()
-    rows = con.execute(
+def _recall_rows(con, subject: str):
+    return con.execute(
         "SELECT id, fact, importance, embedding, kind, valence, category, created_at FROM facts WHERE subject = ? "
         "AND (pinned = 1 OR valid_until IS NULL OR valid_until >= ?)", (subject, _now_str()),
     ).fetchall()
 
+
+def _score_rows(user_message: str, rows, mood=None) -> list[dict]:
     words = _tokens(user_message)
     sims = _semantic_sims(user_message, rows)
-    scored = []
-    core = []
     mv = _mood_valence(mood)
+    out = []
     for r in rows:
-        fact_id, fact, importance = r["id"], r["fact"], r["importance"]
-        overlap = len(words & _tokens(fact, skip_first=True))
-        sim = sims.get(fact_id, 0.0)
+        shared = words & _tokens(r["fact"], skip_first=True)
+        sim = sims.get(r["id"], 0.0)
         semantic_hit = sim >= SEMANTIC_THRESHOLD
-        score = (overlap * 2 + importance + (sim * SEMANTIC_WEIGHT if semantic_hit else 0.0) + _recency_bonus(r["kind"],  r["created_at"]))
+        parts = {"words": len(shared) * 2, "importance": r["importance"],
+                 "meaning": sim * SEMANTIC_WEIGHT if semantic_hit else 0.0,
+                 "recency": _recency_bonus(r["kind"], r["created_at"]), "mood": 0.0}
         if r["valence"] is not None and r["kind"] == "episode":
-            score += 0.4 * max(0.0, mv * r["valence"])
-        vague = (mark_vague and overlap == 0 and sim < VAGUE_BELOW_SIM and importance < 0.6
-                 and (r["category"] or "") not in CORE_CATEGORIES)
-        if importance >= core_threshold:
-            core.append((importance, fact_id, fact, False))
-        if overlap > 0 or semantic_hit:
-            scored.append((score, fact_id, fact, vague))
+            parts["mood"] = 0.4 * max(0.0, mv * r["valence"])
+        out.append({"id": r["id"], "fact": r["fact"], "importance": r["importance"], "category": r["category"],
+                    "shared": sorted(shared), "sim": sim, "matched": bool(shared) or semantic_hit,
+                    "parts": parts, "score": sum(parts.values())})
+    return out
 
-    core.sort(reverse=True)
-    scored.sort(reverse=True)
 
-    core_top = core[:core_count]
-    user_ids = {fid for _, fid, _, _ in core_top}
-    remaining_slots = max(0, limit - len(core_top))
-    topic_top = [row for row in scored if row[1] not in user_ids][:remaining_slots]
+def _pick(scored: list, limit: int, core_count: int, core_threshold: float):
+    core = sorted((s for s in scored if s["importance"] >= core_threshold),
+                  key=lambda s: (s["importance"], s["id"]), reverse=True)[:core_count]
+    core_ids = {s["id"] for s in core}
+    topic = sorted((s for s in scored if s["matched"] and s["id"] not in core_ids),
+                   key=lambda s: (s["score"], s["id"]), reverse=True)[:max(0, limit - len(core))]
+    return core, topic
 
-    top = core_top + topic_top
-    if top:
+
+def _is_vague(s: dict) -> bool:
+    return (not s["shared"] and s["sim"] < VAGUE_BELOW_SIM and s["importance"] < 0.6
+            and (s["category"] or "") not in CORE_CATEGORIES)
+
+
+def retrieve_relevant_facts(user_message: str, subject: str = "user", limit: int = 5, core_count: int = 2, core_threshold: float = 0.85, mood=None, mark_vague: bool = False) -> list[str]:
+    con = get_db()
+    scored = _score_rows(user_message, _recall_rows(con, subject), mood)
+    core, topic = _pick(scored, limit, core_count, core_threshold)
+    if topic:
         con.executemany(
             "UPDATE facts SET last_referenced = ?, importance = CASE WHEN importance < 0.8 THEN MIN(0.8, importance + 0.03) ELSE importance END WHERE id = ?",
-            [(datetime.now(), fact_id) for _, fact_id, _, _ in topic_top]
+            [(datetime.now(), s["id"]) for s in topic]
         )
         con.commit()
-
     con.close()
-    return [("[vague] " + f) if v else f for _, _, f, v in top]
+    return [s["fact"] for s in core] + [("[vague] " if mark_vague and _is_vague(s) else "") + s["fact"] for s in topic]
+
+
+def explain_recall(query: str, mood=None, limit: int = 5, others: int = 12) -> dict:
+    con = get_db()
+    rows = _recall_rows(con, "user")
+    con.close()
+    scored = _score_rows(query, rows, mood)
+    core, topic = _pick(scored, limit, 2, 0.85)
+    picked = {s["id"]: "always-on" for s in core} | {s["id"]: "topic" for s in topic}
+    rest = sorted((s for s in scored if s["id"] not in picked), key=lambda s: s["score"], reverse=True)[:others]
+    nodes = [{"id": s["id"], "fact": s["fact"], "importance": round(s["importance"], 2), "shared": s["shared"],
+              "sim": round(s["sim"], 2), "score": round(s["score"], 2),
+              "parts": {k: round(v, 2) for k, v in s["parts"].items()},
+              "picked": picked.get(s["id"]), "vague": picked.get(s["id"]) == "topic" and _is_vague(s)}
+            for s in core + topic + rest]
+    by_id = {r["id"]: r for r in rows}
+    edges = []
+    for i, a in enumerate(nodes):
+        for b in nodes[i + 1:]:
+            ra, rb = by_id[a["id"]], by_id[b["id"]]
+            if ra["embedding"] is not None and rb["embedding"] is not None:
+                linked = float(embeddings.from_blob(ra["embedding"]) @ embeddings.from_blob(rb["embedding"])) >= 0.45
+            else:
+                linked = _jaccard(_tokens(a["fact"], skip_first=True), _tokens(b["fact"], skip_first=True)) >= 0.2
+            if linked:
+                edges.append({"a": a["id"], "b": b["id"]})
+    return {"query": query, "nodes": nodes, "edges": edges}
 
 
 def get_all_facts(subject: str = "aria", exclude_categories: tuple = ()) -> list[str]:

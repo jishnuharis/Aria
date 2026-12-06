@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from core import db, memory, proactive, relationship, state
+from core import db, memory, proactive, relationship, state, goals
 
 ALWAYS_OK = {"commitment", "upcoming", "approval", "meeting"}
 
@@ -69,6 +69,22 @@ def _commitment():
             "reason": f"earlier the user mentioned: {fact} Casually check in on it, one short message."}
 
 
+def _goal():
+    last = state._get("trig:goal_cool")
+    if last and (datetime.now() - datetime.fromisoformat(last)).total_seconds() < 20 * 3600:
+        return None
+    asks = {"overdue": "its deadline has passed. Ask kindly how it went, with no blame.",
+            "near": "its deadline is close. Ask where it stands or offer a hand.",
+            "stale": "you haven't heard about it in a while. Ask casually how it's going."}
+    for g in goals.checkin_candidates():
+        if g["key"] and _done(g["key"]):
+            continue
+        return {"kind": "goal", "priority": 4 if g["state"] == "near" else 3, "key": g["key"], "goal_id": g["id"],
+                "reason": f"they are working towards this goal: {g['text']} ({g['when']}); {asks[g['state']]} "
+                          "One short message."}
+    return None
+
+
 def _milestone():
     n = relationship.days_known()
     for mark in (30, 100, 200, 365):
@@ -116,7 +132,7 @@ def _meeting_soon():
     return None
 
 
-_CHECKS = (_repair, _upcoming, _heavy_day, _commitment, _milestone, _approval_waiting, _meeting_soon)
+_CHECKS = (_repair, _upcoming, _heavy_day, _commitment, _goal, _milestone, _approval_waiting, _meeting_soon)
 
 
 def next_trigger():
@@ -135,5 +151,8 @@ def next_trigger():
 def mark_done(trigger):
     if trigger and trigger.get("key"):
         state._set(f"trig:{trigger['key']}", datetime.now().isoformat())
+    if trigger and trigger.get("kind") == "goal":
+        goals.mark_checked(trigger["goal_id"])
+        state._set("trig:goal_cool", datetime.now().isoformat())
     if trigger and trigger.get("kind") == "commitment":
         state._set("trig:commitment_cool", datetime.now().isoformat())

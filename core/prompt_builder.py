@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timezone
 from core.persona import build_persona_prompt, load_persona
 from core.mood import mood_to_prompt
-from core import memory, reply_parser, reflection, relationship, curiosity
+from core import memory, reply_parser, reflection, relationship, curiosity, goals
 
 SPLIT_NOTE = ("Usually you send one message. If a second short message would feel natural "
               "(a new thought, not a restatement), put it after a line containing only ---. Max 4. "
@@ -59,6 +59,8 @@ TOOL_NOTE = (
     "Use add_task, list_tasks and complete_task for to-dos, and add_note and search_notes for things worth keeping."
     "\n- After set_reminder, add_note, add_task or complete_task, just confirm in your own short words; the "
     "give-results-in-full rule below does not apply to those. "
+    "\n- When the user says what they want to achieve (especially by a date), call add_goal. When they report "
+    "progress, finishing or giving up, call update_goal (list_goals gives the numbers)."
     "\n- When the user asks what you remember or know about them, call what_do_you_know and only report what it returns. "
     "\n- To look at an image or screenshot the user added, call describe_image with its file name and report what it "
     "returns. For PDFs and Word files use read_file. "
@@ -142,6 +144,11 @@ def build_prompt(user_text: str, history: list, mood: dict, facts: list[str], su
     if doing:
         system_prompt += ("\n\nThings you've genuinely been looking into lately (real; mention one only if it fits "
                           "naturally, and never claim to have done things that aren't listed here): " + "; ".join(doing))
+
+    working_on = goals.to_prompt()
+    if working_on:
+        system_prompt += "\n\n" + working_on
+    
     if summary:
         system_prompt += f"\n\nEarlier conversation (summary, don't recite): {summary}"
     if facts:

@@ -7,7 +7,7 @@ import requests
 
 from config import FILES_DIR
 from core.skills import registry
-from core import planner, guard, jobs, fileops, gcal, gmail, launcher, mailwatch
+from core import planner, guard, jobs, fileops, gcal, gmail, launcher, mailwatch, goals
 
 MAX_READ_BYTES = 2 * 1024 * 1024
 MAX_RETURN_CHARS = 4000
@@ -297,6 +297,23 @@ _BUILTIN["describe_image"] = (describe_image, _schema(
      "question": {"type": "string", "description": "what to look for; leave empty for a general description"}},
     ["path"]
 ))
+_BUILTIN["add_goal"] = (goals.add_goal, _schema(
+    "add_goal",
+    "Track a goal the user says they want to reach, ideally by a date (finish a project by Friday). "
+    "For a single small errand use add_task instead.",
+    {"goal": {"type": "string"},
+     "due": {"type": "string", "description": "deadline as YYYY-MM-DD, empty if none"}},
+    ["goal"]
+))
+_BUILTIN["list_goals"] = (goals.list_goals, _schema("list_goals", "List the active goals with their numbers.", {}, []))
+_BUILTIN["update_goal"] = (goals.update_goal, _schema(
+    "update_goal", "Record progress on a goal, change its deadline, or mark it done or dropped.",
+    {"goal_id": {"type": "integer"},
+     "progress": {"type": "string", "description": "short note on where it stands"},
+     "status": {"type": "string", "description": "active, done or dropped"},
+     "due": {"type": "string", "description": "new deadline, YYYY-MM-DD"}},
+    ["goal_id"]
+))
 
 
 def echo_test(text: str = "hello") -> str:
@@ -464,6 +481,9 @@ _GROUPS = [
         (re.compile(r"remind|reminder|note|task|to-?do|don'?t forget|remember to|alarm", re.I),
      {"set_reminder", "list_reminders", "add_note", "search_notes", "add_task", "list_tasks", "complete_task"}),
 ]
+_GROUPS.append((re.compile(
+    r"\bgoals?\b|deadline|progress|finish|\bi (want|need|plan|aim|have) to\b|giving up on|done with", re.I),
+    {"add_goal", "list_goals", "update_goal"}))
 _last_extra: set = set()
 
 

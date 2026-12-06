@@ -1258,3 +1258,12 @@ body.reduce-motion * {
 #pro-why { font-size: 11px; opacity: .8; text-align: right; }
 .dupe-group .dupe-line { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
 .sel-slot { display: inline-flex; }
+
+.recall-graph { width: 100%; max-height: 340px; }
+.recall-edge { stroke: rgba(255, 255, 255, 0.15); }
+.recall-link { stroke: var(--accent); stroke-opacity: 0.5; }
+.recall-query { fill: var(--text); }
+.recall-dot { fill: rgba(255, 255, 255, 0.28); cursor: pointer; }
+.recall-dot.picked { fill: var(--accent); }
+.recall-label { fill: var(--text); opacity: 0.6; font-size: 9px; text-anchor: middle; }
+.recall-detail { white-space: pre-wrap; }

@@ -87,6 +87,17 @@ def fact_source(fact_id, max_messages: int = 8) -> dict:
     return {"ok": True, "rows": [dict(r) for r in rows]}
 
 
+def explain_recall(query: str = "") -> dict:
+    from core import mood
+    query = (query or "").strip()
+    if not query:
+        con = db.connect()
+        row = con.execute("SELECT content FROM conversation_log WHERE role = 'user' ORDER BY id DESC LIMIT 1").fetchone()
+        con.close()
+        query = row["content"] if row else ""
+    return memory.explain_recall(query, mood=mood.load_mood_with_time_delay())
+
+
 def facts_summary() -> dict:
     con = db.connect()
     subjects = con.execute("SELECT subject, COUNT(*) AS n, AVG(importance) AS avg_imp FROM facts GROUP BY subject ORDER BY n DESC").fetchall()

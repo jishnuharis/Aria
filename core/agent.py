@@ -6,7 +6,7 @@ import json
 
 from datetime import datetime, timedelta
 
-from core import memory, mood, prompt_builder, proactive, state, toolbox, voice_output, reply_parser, trace, relationship, events
+from core import memory, mood, prompt_builder, proactive, state, toolbox, voice_output, reply_parser, trace, relationship, events, engagement
 from core.inference import get_reply, chat_with_tools
 
 _VERBATIM_EMAIL = re.compile(
@@ -114,6 +114,7 @@ def run_turn(user_text: str, on_message, on_typing=None, speak: bool = True, cha
         t0, t_user = time.monotonic(), time.time()
         state.mark_active()
         proactive.mark_replied()
+        engagement.score_reply(user_text)
 
         current_mood = mood.load_mood_with_time_delay()
         summary, history = memory.load_context()
@@ -198,6 +199,7 @@ def run_turn(user_text: str, on_message, on_typing=None, speak: bool = True, cha
                              args=(late_part, on_message, current_mood, trace_id, speak, channel, t_user)).start()
 
         memory.save_history(all_new_turns, trace_id=trace_id, source=channel)
+        engagement.note_surfaced(" ".join(parts), trace_id, user_text)
         source_id = memory.last_message_id()
 
     threading.Thread(target=_learn, args=(user_text, all_new_turns, source_id), daemon=True).start()

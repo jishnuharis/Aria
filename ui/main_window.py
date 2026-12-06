@@ -559,6 +559,9 @@ class Api:
     def mem_pin_fact(self, fact_id, pinned=True):
         return memory_admin.pin_fact(fact_id, pinned)
 
+    def mem_explain_recall(self, query=""):
+        return memory_admin.explain_recall(query)
+
     def mem_facts_summary(self):
         return memory_admin.facts_summary()
 

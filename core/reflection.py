@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timedelta
 
-from core import db, memory, relationship, state
+from core import db, memory, relationship, state, engagement
 from core.inference import get_reply
 
 MIN_NEW_USER_MESSAGES = 6
@@ -27,6 +27,9 @@ __KNOWN__
 
 Your current opinions (id: text):
 __OPINIONS__
+
+How they reacted when you brought things up lately (use it to choose what to follow up on and which moments matter; never change an opinion just to please them):
+__ENGAGEMENT__
 
 Conversation:
 __CONVO__"""
@@ -116,7 +119,8 @@ def maybe_run(force: bool = False) -> bool:
         con.close()
         opinions_block = "\n".join(f"{r['id']}: {r['fact']}" for r in opinions) or "(none yet)"
         prompt = (PROMPT.replace("__KNOWN__", known).replace("__CONVO__", convo)
-                  .replace("__OPINIONS__", opinions_block))
+                  .replace("__OPINIONS__", opinions_block)
+                  .replace("__ENGAGEMENT__", engagement.to_reflection_block()))
 
         data = _parse_object(get_reply([{"role": "user", "content": prompt}], temperature=0.4, max_tokens=700))
         if not data:
@@ -132,6 +136,7 @@ def maybe_run(force: bool = False) -> bool:
         facts += _stance_changes(data.get("aria_changed_mind"), {r["id"] for r in opinions})
         relationship.apply_delta(data.get("relationship_delta"))
         memory.save_facts(facts)
+        engagement.apply_to_memory()
 
         journal = " ".join(str(data.get("journal") or "").split())[:900]
         if journal:

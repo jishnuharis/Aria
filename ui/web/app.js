@@ -1362,6 +1362,7 @@ function loadMemoryTab(tab) {
     if (tab === 'mood') return renderMood();
     if (tab === 'state') return renderState();
     if (tab === 'stars') return renderStars();
+    if (tab === 'recall') return renderRecall();
 }
 
 async function renderFacts() {
