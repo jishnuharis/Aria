@@ -16,6 +16,7 @@ TIERS = {
     "calendar_agenda": "auto", "calendar_free_slots": "auto",
     "calendar_add": "log", "calendar_move": "log", "calendar_delete": "ask",
     "email_inbox": "auto", "email_read": "auto", "email_important": "auto", "email_reply": "ask",
+    "mail_dismiss": "log",
     "media_control": "log", "play_music": "log", "music_link_phone": "auto", "music_favorites": "log",
     "draft_message": "auto",
     "list_goals": "auto", "add_goal": "log", "update_goal": "log",

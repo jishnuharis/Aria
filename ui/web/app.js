@@ -1479,7 +1479,7 @@ function factRow(f) {
                 : (res.error || 'No source recorded.');
             body.appendChild(box);
         }),
-        button('✎', '', () => row.replaceWith(editableFactRow(f))),
+        button('Edit', '', () => row.replaceWith(editableFactRow(f))),
         armedButton('Del', 'danger', async () => { await api().mem_delete_facts([f.id]); renderFacts(); }, 'Sure?'),
     );
 
@@ -1593,7 +1593,7 @@ function chatRow(m) {
 
     const tools = el('div', 'row-tools');
     tools.append(
-        button('✎', '', () => {
+        button('Edit', '', () => {
             const box = el('div', 'fact-editor');
             const ta = el('textarea');
             ta.rows = 3; ta.value = m.content;

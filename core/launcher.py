@@ -76,7 +76,7 @@ def music_favorites(action: str = "list", name: str = "", query: str = "") -> st
         if not name or not str(query).strip():
             return "Need a name and what to play."
         favs[name] = str(query).strip()[:100]
-        state._set("music_favourites", json.dumps(favs))
+        state._set("music_favorites", json.dumps(favs))
         return f"Saved '{name}' as '{favs[name]}'."
     if action == "play":
         q = favs.get(name)

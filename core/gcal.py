@@ -1,6 +1,7 @@
 import functools
 import os
 import re
+import json
 from datetime import datetime, time as dtime, timedelta
 
 from config import ARIA_CALENDAR_ID, GOOGLE_CREDENTIALS_PATH, GOOGLE_TOKEN_PATH
@@ -34,7 +35,15 @@ def token_path(account: str = "aria") -> str:
 
 
 def configured(account: str = "aria") -> bool:
-    return account in ACCOUNTS and os.path.exists(token_path(account))
+    path = token_path(account)
+    if account not in ACCOUNTS or not os.path.exists(path):
+        return False
+    try:
+        with open(path, encoding="utf-8") as f:
+            json.load(f)
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def connected_accounts() -> list:

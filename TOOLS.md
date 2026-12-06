@@ -10,7 +10,7 @@
 
 ---
 
-Aria has **37 built-in tools** (plus a hidden `echo_test` used by `/testapproval`) and any number of user-approved **skills**. All of them run through one gate, `guard.run`, which applies an approval tier, logs the action, and refuses state-changing work while Aria is paused.
+Aria has **40 built-in tools** (plus a hidden `echo_test` used by `/testapproval`) and any number of user-approved **skills**. All of them run through one gate, `guard.run`, which applies an approval tier, logs the action, and refuses state-changing work while Aria is paused.
 
 > **Snapshot.** Written from the source as of the newest file in the project (2026-11-30).
 
@@ -109,6 +109,14 @@ Allowed folders come from `ARIA_ORGANIZE_ROOTS` (default `~/Downloads` and `~/De
 | `list_jobs` | auto | Recent and queued jobs |
 | `cancel_job` | log | Cancel one by number; stops it if running |
 
+### 🎯 Goals
+
+| Tool | Tier | What it does |
+|---|---|---|
+| `add_goal` | log | Add a goal with an optional due date. A duplicate is noticed and refused. A past due date is refused |
+| `list_goals` | auto | Active goals with their numbers |
+| `update_goal` | log | Record progress, change the deadline, or mark a goal done or dropped |
+
 ### 📅 Calendar (Google)
 
 Hidden unless the `aria` Google account is connected.
@@ -156,7 +164,7 @@ Asking for "the exact email" or "word for word" returns the last-read email dire
 
 ## 🎛️ Which tools the model sees
 
-Sending all 37 schemas on every turn wastes tokens and confuses smaller models, so `toolbox.pick_tools` filters by keywords in your message.
+Sending all 40 schemas on every turn wastes tokens and confuses smaller models, so `toolbox.pick_tools` filters by keywords in your message.
 
 | Always offered | Added by keywords |
 |---|---|

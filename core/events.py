@@ -9,7 +9,7 @@ _api = None
 _last = {}
 
 LINES = {
-    "approved": ["done, it went through ✓", "all sorted, that's out ✓", "got your approval, done ✓"],
+    "approved": ["done, it went through.", "all sorted, that's out.", "got your approval, done."],
     "denied": ["okay, dropped it.", "no worries, cancelled.", "understood, I won't do that."],
     "failed": ["hmm, that didn't go through:"],
     "mail": ["psst, something that looks important just landed.", "new important mail, take a look when you can."],

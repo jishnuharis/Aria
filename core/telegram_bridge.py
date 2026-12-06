@@ -255,7 +255,7 @@ def _run_command(text: str):
         arg = (text.split() + ["1"])[1]
         send(gcal.agenda(int(arg) if arg.isdigit() else 1))
     else:
-        send("/stop  pause everything and cancel the running job\n/resume  carry on\n"
+        send("/help  this list\n/stop  pause everything and cancel the running job\n/resume  carry on\n"
              "/jobs  recent background jobs\n/log  what I did lately\n"
              "/morning on|off|now  morning check-in\n/wake  what I know about when you wake up\n"
              "/google  calendar connection status\n/agenda [days]  your calendar\n"
