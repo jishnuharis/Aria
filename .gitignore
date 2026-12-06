@@ -1,0 +1,11 @@
+.env
+data/
+*.db
+*.db-wal
+*.db-shm
+user_files/
+venv/
+.idea/
+__pycache__/
+*.pyc
+voice/data/*.wav

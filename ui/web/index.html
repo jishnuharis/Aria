@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <title>Aria</title>
+        <link rel="stylesheet" href="style.css">
+    </head>
+
+    <body>
+        <canvas id="orb-canvas" class="pywebview-drag-region"></canvas>
+        <div id="orb-hover" class="pywebview-drag-region"></div>
+        <div id="unread-badge" title="Unread replies"></div>
+
+        <div id="window-controls">
+            <div id="health-dot" title="Checking..."></div>
+            <button id="btn-control" title="Control Panel (Ctrl+,)">&#9881;</button>
+            <button id="btn-history" title="Message History (Ctrl+H)">&#9776;</button>
+
+            <button id="btn-float" title="Floating orb mode">&#9673;</button>
+            <button id="btn-minimize" title="Minimize">&#8211;</button>
+            <button id="btn-maximize" title="Maximize">&#9723;</button>
+            <button id="btn-fullscreen" title="Full screen (F11)">&#9974;</button>
+            <button id="btn-close" title="Close">&times;</button>
+        </div>
+
+        <div id="control-panel">
+            <div class="panel-resize-handle" data-anchor="left"></div>
+            <div id="control-header">
+                <span id="control-panel-title">Status</span>
+                <button id="btn-control-close">&times;</button>
+            </div>
+            <div id="control-tabs">
+                <button class="control-tab active" data-view="status" title="Status"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+                <button class="control-tab" data-view="assistant" title="Assistant"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg></button>
+                <button class="control-tab" data-view="skills" title="Pending Skills"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0 4.9 4.9L21 12.6 12.6 21 3 11.4 11.4 3l3.3 3.3z"/></svg></button>
+                <button class="control-tab" data-view="memory" title="Memory"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+                <button class="control-tab" data-view="traces" title="Turn traces">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>  
+                </button>
+                <button class="control-tab" data-view="planner" title="Reminders & Tasks"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M16 3v4M8 3v4M4 11h16"/></svg></button>
+                <button class="control-tab" data-view="settings" title="Settings">&#9788;</button>
+            </div>
+            <div id="control-views">
+                <div class="control-view active" data-view="status">
+                    <div id="debug-content">
+                        <div class="stat-card">
+                            <div class="stat-title">Brains</div>
+                            <div class="debug-row"><span>Ollama</span><span id="debug-ollama">-</span></div>
+                            <div class="debug-row"><span>Groq</span><span id="debug-llm-groq">-</span></div>
+                            <div class="debug-row"><span>Gemini</span><span id="debug-llm-gemini">-</span></div>
+                            <div class="debug-row"><span>Reply model</span><span id="debug-llm-last">-</span></div>
+                            <div class="debug-row"><span>Background model</span><span id="debug-llm-bg">-</span></div>
+                            <div class="debug-row"><span>Sleeping</span><span id="debug-sleeping">-</span></div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-title">Mood</div>
+                            <div class="debug-row meter"><span>Warmth</span><span id="debug-warmth">-</span></div>
+                            <div class="debug-row meter"><span>Playfulness</span><span id="debug-playfulness">-</span></div>
+                            <div class="debug-row meter amber"><span>Concern</span><span id="debug-concern">-</span></div>
+                            <div class="debug-row meter"><span>Energy</span><span id="debug-energy">-</span></div>
+                            <div class="debug-row meter"><span>Curiosity</span><span id="debug-curiosity">-</span></div>
+                            <div class="mood-why"><span id="debug-cause">-</span></div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-title">Trends</div>
+                            <div id="trends-box"></div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-title">Bond</div>
+                            <div class="debug-row"><span>Days known</span><span id="debug-days">-</span></div>
+                            <div class="debug-row meter"><span>Closeness</span><span id="debug-closeness">-</span></div>
+                            <div class="debug-row meter"><span>Trust</span><span id="debug-trust">-</span></div>
+                            <div class="debug-row"><span>Tension</span><span id="debug-tension">-</span></div>
+                        </div>
+                    </div>
+
+                    <div id="status-extra">
+                        <div class="memory-section-title">Model routing</div>
+                        <div class="seg" id="route-seg">
+                            <button data-mode="auto">Auto</button>
+                            <button data-mode="local">Local only</button>
+                            <button data-mode="cloud">Cloud only</button>
+                        </div>
+
+                        <div class="memory-section-title">Proactive messages</div>
+                        <div class="debug-row"><span>Sent today</span><span id="pro-today">-</span></div>
+                        <div class="debug-row"><span>Reply rate</span><span id="pro-rate">-</span></div>
+                        <div class="debug-row"><span>Daily limit</span><span><input type="number" id="pro-cap" min="0" max="12"></span></div>
+                        <div class="debug-row"><span>Quiet until</span><span id="pro-quiet">-</span></div>
+                        <div class="debug-row"><span>Next check</span><span id="pro-next">-</span></div>
+                        <div class="debug-row"><span>Why</span><span id="pro-why">-</span></div>
+                        <div class="seg"><button id="pro-skip">Skip her next message</button></div>
+                        <div class="debug-row"><span>Last decision</span><span id="pro-last">-</span></div>
+                        <div class="seg" id="quiet-seg">
+                            <button data-min="60">1 hour</button>
+                            <button data-min="-1">Until morning</button>
+                            <button data-min="0">Off</button>
+                        </div>
+                        <div class="debug-row"><span>Quiet hours</span><span><input type="number" id="quiet-start" min="0" max="23"> to <input type="number" id="quiet-end" min="0" max="23"></span></div>
+                        <div id="pro-recent"></div>
+                    </div>
+                </div>
+
+                <div class="control-view" data-view="assistant">
+                    <div id="asst-state"></div>
+                    <div class="memory-section-title">Waiting for you</div>
+                    <div id="asst-approvals"></div>
+                    <div class="memory-section-title">Today and tomorrow</div>
+                    <div id="asst-agenda"></div>
+                    <div class="memory-section-title">Important mail</div>
+                    <div id="asst-mail"></div>
+                    <div class="memory-section-title">Jobs</div>
+                    <div id="asst-jobs"></div>
+                    <div class="memory-section-title">What she did lately</div>
+                    <div id="asst-actions"></div>
+                    <div class="memory-section-title">Automation</div>
+                    <div id="asst-toggles"></div>
+                </div>
+
+                <div class="control-view" data-view="skills">
+                    <div id="skills-list"></div>
+                    <div class="memory-section-title">Installed skills</div>
+                    <div id="installed-skills-list"></div>
+                </div>
+
+                <div class="control-view" data-view="memory">
+                    <div id="memory-search-row">
+                        <input type="text" id="memory-search-input" placeholder="Filter facts / messages...">
+                        <button id="memory-search-btn">Go</button>
+                    </div>
+                    <div id="memory-tabs">
+                        <button class="memory-tab active" data-tab="facts">Facts</button>
+                        <button class="memory-tab" data-tab="conversation">Chat</button>
+                        <button class="memory-tab" data-tab="mood">Mood</button>
+                        <button class="memory-tab" data-tab="state">State</button>
+                        <button class="memory-tab" data-tab="stars">Stars</button>
+                    </div>
+                    <div id="memory-toolbar"></div>
+                    <div id="memory-content"></div>
+                </div>
+                
+                <div class="control-view" data-view="traces">
+                    <div id="traces-list"></div>
+                </div>
+
+                <div class="control-view" data-view="planner">
+                    <div class="memory-section-title">Reminders</div>
+                    <div id="reminders-list"></div>
+                    <div class="memory-section-title">Open tasks</div>
+                    <div id="tasks-list"></div>
+                </div>
+
+                <div class="control-view" data-view="settings">
+                    <div id="settings-box">
+                        <div class="memory-section-title">Look</div>
+                        <div class="debug-row"><span>Accent</span><span id="set-accent"></span></div>
+                        <div class="debug-row"><span>Caption size</span><input type="range" id="set-capsize" min="12" max="22" step="1"></div>
+                        <label class="pref-row"><input type="checkbox" id="set-word-reveal"> Reveal captions word by word</label>
+                        <div class="memory-section-title">Motion and performance</div>
+                        <label class="pref-row"><input type="checkbox" id="set-reduce"> Reduce motion (fewer particles, calmer orb)</label>
+                        <div class="seg" id="set-perf"><button data-v="auto">Auto</button><button data-v="high">High</button><button data-v="low">Low</button></div>
+                        <div class="memory-section-title">Sound and input</div>
+                        <label class="pref-row"><input type="checkbox" id="set-sounds"> Soft UI sounds</label>
+                        <label class="pref-row"><input type="checkbox" id="set-ptt"> Global push-to-talk (hold F9)</label>
+                        <div class="memory-section-title">Window</div>
+                        <button id="set-float" class="msg-act">Floating orb mode</button>
+                        <div class="memory-section-title">Keyboard shortcuts</div>
+                        <div id="shortcut-list">
+                            <div class="debug-row"><span>Focus the message box</span><span><kbd>Ctrl</kbd> <kbd>K</kbd></span></div>
+                            <div class="debug-row"><span>Message history</span><span><kbd>Ctrl</kbd> <kbd>H</kbd></span></div>
+                            <div class="debug-row"><span>Search history</span><span><kbd>Ctrl</kbd> <kbd>F</kbd></span></div>
+                            <div class="debug-row"><span>Control panel</span><span><kbd>Ctrl</kbd> <kbd>,</kbd></span></div>
+                            <div class="debug-row"><span>Command palette</span><span><kbd>Ctrl</kbd> <kbd>P</kbd></span></div>
+                            <div class="debug-row"><span>This list (Settings)</span><span><kbd>Ctrl</kbd> <kbd>/</kbd></span></div>
+                            <div class="debug-row"><span>Close panel / stop speaking</span><span><kbd>Esc</kbd></span></div>
+                            <div class="debug-row"><span>Recall earlier messages</span><span><kbd>&uarr;</kbd> <kbd>&darr;</kbd></span></div>
+                            <div class="debug-row"><span>Push-to-talk (if enabled)</span><span>hold <kbd>F9</kbd></span></div>
+                        </div>
+                        <div class="memory-section-title">Preferences</div>
+                        <label class="pref-row"><input type="checkbox" id="pref-voice-review"> Review voice text before sending</label>
+                        <label class="pref-row"><input type="checkbox" id="pref-on-top"> Keep window on top</label>
+                        <label class="pref-row"><input type="checkbox" id="pref-notify"> Desktop notifications when unfocused</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="history-panel">
+            <div class="panel-resize-handle" data-anchor="right"></div>
+            <div id="history-header">
+                <span>History</span>
+                <button id="btn-history-close">&times;</button>
+            </div>
+            <div id="history-search"><input type="text" id="history-search-input" placeholder="Search history... (Ctrl+F)" autocomplete="off"></div>
+            <div id="history-messages"></div>
+            <button id="load-older-btn">Load older messages</button>
+            <div id="thinking-indicator">
+                <div class="dot"></div>
+                <div class="dot"></div>
+                <div class="dot"></div>
+            </div>
+            <button id="jump-to-bottom">&darr; New</button>
+        </div>
+
+        <div class="resize-handle resize-n" data-dir="n"></div>
+        <div class="resize-handle resize-s" data-dir="s"></div>
+        <div class="resize-handle resize-e" data-dir="e"></div>
+        <div class="resize-handle resize-w" data-dir="w"></div>
+        <div class="resize-handle resize-ne" data-dir="ne"></div>
+        <div class="resize-handle resize-nw" data-dir="nw"></div>
+        <div class="resize-handle resize-se" data-dir="se"></div>
+        <div class="resize-handle resize-sw" data-dir="sw"></div>
+
+        <div id="overlay">
+            <div id="sleep-badge">z z z</div>
+            <div id="reply-note"></div>
+            <div id="caption"></div>
+            <div id="input-bar">
+                <input id="message-input" type="text" placeholder="Message Aria..." autocomplete="off">
+                <button id="attach-btn" title="Add a file or image for Aria">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"></path>
+                    </svg>
+                </button>
+                <button id="mic-btn" title="Hold to talk">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+                        <path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path>
+                    </svg>
+                </button>
+                <button id="handsfree-btn" title="Hands-free: say 'hey Aria'">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 14v-2a8 8 0 0 1 16 0v2"></path>
+                        <rect x="3" y="14" width="4" height="6" rx="1.5"></rect>
+                        <rect x="17" y="14" width="4" height="6" rx="1.5"></rect>
+                    </svg>
+                </button>
+                <button id="stop-btn" title="Stop speaking (ESC)">Stop</button>
+                <button id="send-btn">Send</button>
+            </div>
+        </div>
+
+        <script src="three.min.js"></script>
+        <script src="orb.js"></script>
+        <script src="app.js"></script>
+        <script src="extras.js"></script>
+    </body>
+</html>
