@@ -634,23 +634,72 @@ window.setOrbRelationship = (rel, days) => {
 const hoverE1 = document.getElementById('orb-hover');
 hoverE1.addEventListener('mouseenter', () => { hoverTarget = 1; });
 hoverE1.addEventListener('mouseleave', () => { hoverTarget = 0; });
-let downAt = null;
-hoverE1.addEventListener('mousedown', (e) => { downAt = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+let downAt = null, petting = false, petTimer = null;
+const pokeLog = [];
+hoverE1.addEventListener('mousedown', (e) => {
+    downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
+    clearTimeout(petTimer);
+    petTimer = setTimeout(() => { if (downAt && !is_sleeping) startPet(); }, 350);
+});
+window.addEventListener('mousemove', (e) => {
+    if (downAt && !petting && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) clearTimeout(petTimer);
+});
 window.addEventListener('mouseup', (e) => {
+    clearTimeout(petTimer);
     if (!downAt) return;
     const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y), held = performance.now() - downAt.t;
     downAt = null;
+    if (petting) { endPet(); return; }
     if (moved < 5 && held < 350) window.orbPoke();
 });
+window.addEventListener('blur', () => {
+    clearTimeout(petTimer);
+    downAt = null;
+    if (petting) endPet();
+});
+
+function startPet() {
+    petting = true;
+    window.setExpression('soft', 1);
+    window.orbGesture('mm');
+}
+function endPet() {
+    petting = false;
+    pokeLog.length = 0;
+    window.orbGesture('nod');
+}
+
 window.orbPoke = () => {
     if (is_sleeping) { window.orbGesture('mm'); return; }
+    const now = performance.now();
+    while (pokeLog.length && now - pokeLog[0] > 6000) pokeLog.shift();
+    pokeLog.push(now);
+    const n = pokeLog.length;
     const m = lastMood || { warmth: 0.5, playfulness: 0.5, concern: 0 };
-    if (m.warmth < 0.3 || m.concern > 0.7) window.orbGesture('flinch');
-    else if (m.playfulness > 0.55) window.orbGesture('laugh');
-    else window.orbGesture('perk');
+    if (m.warmth < 0.3 || m.concern > 0.7 || n >= 7) {
+        window.setExpression('upset');
+        window.orbGesture('flinch');
+    } else if (n >= 5) {
+        window.setExpression('wary');
+        window.orbGesture('shake');
+    } else if (n >= 3) {
+        window.setExpression('surprised');
+        window.orbGesture('perk');
+    } else if (m.playfulness > 0.55) {
+        window.orbGesture('laugh');
+    } else {
+        window.orbGesture('perk');
+    }
     shockT = 0; shockMat.color.copy(currentColor);
-    rippleR = 1.0; rippleAmp = 0.1;
+    rippleR = 1.0; rippleAmp = 0.1 + Math.min(n, 6) * 0.02;
 };
+
+let tickle = 0, lastMX = null, lastMY = 0, lastTickleAt = 0;
+hoverE1.addEventListener('mousemove', (e) => {
+    if (lastMX !== null && !downAt) tickle += Math.hypot(e.clientX - lastMX, e.clientY - lastMY) * 0.02;
+    lastMX = e.clientX; lastMY = e.clientY;
+});
+hoverE1.addEventListener('mouseleave', () => { lastMX = null; });
 
 window.setOrbAccent = (hex) => {
     COOL_COLOR.set(hex); COOL_COLOR.getHSL(_coolHSL);
@@ -665,6 +714,14 @@ function tickExtras(dt, sleepFactor) {
     hoverEnv += (hoverTarget - hoverEnv) * k(5);
     wakeFlash *= Math.exp(-dt * 2.2);
     bloom *= Math.exp(-dt * 3);
+
+    tickle *= Math.exp(-dt * 2.5);
+    if (tickle > 7 && !is_sleeping && !petting && performance.now() - lastTickleAt > 4000) {
+        lastTickleAt = performance.now(); tickle = 0;
+        window.setExpression('amused');
+        window.orbGesture('laugh');
+        shimmerEnv = 0.6;
+    }
 
     probe.visible = workEnv > 0.02;
     probe.rotation.z += dt * 5 * workEnv;
@@ -713,6 +770,13 @@ function animate() {
 
     const env = exprEnvelope();
     exprT += dt;
+
+    if (petting) {
+        if (expr !== EXPRESSIONS.soft) window.setExpression('soft');
+        else exprT = Math.min(exprT, 0.4);
+        shimmerEnv = Math.max(shimmerEnv, 0.18);
+    }
+
     gOff = gestureOffsets(dt);
     const ek = 1 - Math.exp(-dt * 6);
     FX_KEYS.forEach((k) => {
@@ -829,6 +893,10 @@ function animate() {
     }
 
     const nowMs = performance.now();
+    if (petting) {
+        const g = glowBase * 1.15 + 0.12 * Math.sin(clock.elapsedTime * 2) + 0.05 * Math.sin(clock.elapsedTime * 18);
+        coreGlow.scale.set(g, g, 1);
+    }
     if (nowMs > gaze.hold) {
         const cursorActive = nowMs - lastMouseT < 6000;
         if (is_sleeping) { gaze.tx = 0; gaze.ty = 0; }
