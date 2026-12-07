@@ -410,39 +410,117 @@ async function renderStars() {
     ring.visible = false; ring.renderOrder = 10;
     sc.add(ring);
 
+    // Gyroscope rings and light spokes shown around the star being orbited.
+    const circle = new THREE.BufferGeometry().setFromPoints(
+        Array.from({ length: 97 }, (_, i) => new V3(Math.cos(i / 96 * 6.2832), Math.sin(i / 96 * 6.2832), 0)));
+    const glowMat = (o) => new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, ...o });
+    const halo = new THREE.Group();
+    const hoops = [0.34, 0.46, 0.6].map((r, i) => {
+        const l = new THREE.Line(circle, glowMat());
+        l.scale.setScalar(r); l.rotation.set(0.6 + i * 1.1, i * 0.8, 0);
+        halo.add(l);
+        return l;
+    });
+    const mote = new THREE.Sprite(new THREE.SpriteMaterial({ map: nebTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    mote.scale.setScalar(0.12);
+    halo.add(mote);
+    halo.visible = false;
+    sc.add(halo);
+    const spokeGeo = new THREE.BufferGeometry(), spokeMat = glowMat();
+    const spokes = new THREE.LineSegments(spokeGeo, spokeMat);
+    spokes.frustumCulled = false; spokes.visible = false;
+    sc.add(spokes);
+    let haloFor = -1, haloIn = 0, links = [];
+
+    const fxSprite = (map) => {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+        sp.visible = false;
+        sc.add(sp);
+        return sp;
+    };
+    // arrival shockwave: two expanding rings and a soft flash
+    const waves = [fxSprite(ringTex), fxSprite(ringTex)], flash = fxSprite(nebTex);
+    let burstT = 9;
+    // beads of light running from the orbited star out to its neighbours
+    const pulses = Array.from({ length: 12 }, () => fxSprite(nebTex));
+    // one shooting star, reused
+    const cometGeo = new THREE.BufferGeometry();
+    cometGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
+    cometGeo.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 0, 0, 0], 3));
+    const cometMat = glowMat({ vertexColors: true });
+    const comet = new THREE.Line(cometGeo, cometMat);
+    comet.frustumCulled = false; comet.visible = false;
+    sc.add(comet);
+    const cometP = new V3(), cometV = new V3();
+    let cometT = 9, cometNext = 2;
+    const dressStar = (i) => {
+        haloFor = i; haloIn = 0;
+        const c = new THREE.Color(C[i * 3], C[i * 3 + 1], C[i * 3 + 2]);
+        hoops.forEach((h) => h.material.color.copy(c));
+        mote.material.color.copy(c);
+        spokeMat.color.copy(c);
+        halo.position.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+        const pts = [];
+        rows.map((f, n) => n)
+            .filter((n) => n !== i && match[n] && (rows[n].subject || 'general') === (rows[i].subject || 'general'))
+            .map((n) => new V3(P[n * 3], P[n * 3 + 1], P[n * 3 + 2]))
+            .sort((a, b) => a.distanceToSquared(halo.position) - b.distanceToSquared(halo.position))
+            .slice(0, 12)
+            .forEach((p) => pts.push(halo.position.clone(), p));
+        spokeGeo.setFromPoints(pts);
+        links = pts.filter((p, n) => n % 2);
+        pulses.forEach((p) => p.material.color.copy(c));
+        [...waves, flash].forEach((w) => w.material.color.copy(c));
+        burstT = 0;
+    };
+
     const st = { pos: new V3(0, 2.2, 14), yaw: 0, pitch: -0.15, vel: new V3() };
     let home = 14, lastTouch = performance.now(), drag = null, hover = -1, sel = -1, selAt = 0, fly = null, tanBase = Math.tan(BASE_FOV / 2 * Math.PI / 180);
     const keys = {};
     const fwdOf = () => new V3(Math.sin(st.yaw) * Math.cos(st.pitch), Math.sin(st.pitch), -Math.cos(st.yaw) * Math.cos(st.pitch));
-    const lookAtOrigin = () => {
-        const f = st.pos.clone().negate().normalize();
+    const lookAlong = (f) => {
         st.yaw = Math.atan2(f.x, -f.z); st.pitch = Math.asin(clamp(f.y, -1, 1));
     };
-    const orbitBy = (da, de) => {
-        const r = st.pos.length() || 1;
-        const a = Math.atan2(st.pos.x, st.pos.z) + da, e = clamp(Math.asin(clamp(st.pos.y / r, -1, 1)) + de, -1.3, 1.3);
-        st.pos.set(r * Math.cos(e) * Math.sin(a), r * Math.sin(e), r * Math.cos(e) * Math.cos(a));
-        lookAtOrigin();
+    // orb is null in free flight. Otherwise the camera circles orb.c; az/el/r ease toward taz/tel/tr.
+    let orb = null, roll = 0;
+    const engage = (c, star) => {
+        const o = st.pos.clone().sub(c), r = o.length() || 1;
+        const az = Math.atan2(o.x, o.z), el = Math.asin(clamp(o.y / r, -1, 1));
+        orb = { c: c.clone(), star, az, el, r, taz: az, tel: el, tr: r, vaz: 0, vel: 0 };
+        st.vel.set(0, 0, 0);
+    };
+    const release = () => { orb = null; };
+    const placeOrbit = () => {
+        const ce = Math.cos(orb.el);
+        const o = new V3(ce * Math.sin(orb.az), Math.sin(orb.el), ce * Math.cos(orb.az));
+        st.pos.copy(orb.c).addScaledVector(o, orb.r);
+        lookAlong(o.negate());
     };
     const applyCam = () => {
         cam.position.copy(st.pos);
         cam.lookAt(st.pos.clone().add(fwdOf()));
+        cam.rotateZ(roll);
         cam.updateMatrix();
+        cam.updateMatrixWorld();
     };
-    const flyTo = (p1, y1, pt1, dur) => {
-        fly = { p0: st.pos.clone(), p1, y0: st.yaw, pt0: st.pitch, y1, pt1, t: 0, dur };
+    const flyTo = (p1, y1, pt1, dur, then) => {
+        release();
+        fly = { p0: st.pos.clone(), p1, y0: st.yaw, pt0: st.pitch, y1, pt1, t: 0, dur, then };
         st.vel.set(0, 0, 0);
     };
     const flyToStar = (i) => {
-        const t = new V3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]), dir = t.clone().sub(st.pos), d = dir.length();
+        const t = new V3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]), dir = t.clone().sub(st.pos).normalize();
+        // keep the arrival angle inside the orbit's pitch limit, so there is no snap on lock-on
+        dir.y = clamp(dir.y, -0.9, 0.9);
         dir.normalize();
-        flyTo(t.clone().addScaledVector(dir, -Math.min(2.4, d * 0.6)), Math.atan2(dir.x, -dir.z), Math.asin(clamp(dir.y, -1, 1)), 1.1);
+        flyTo(t.clone().addScaledVector(dir, -2.4), Math.atan2(dir.x, -dir.z), Math.asin(dir.y), 1.1, () => { engage(t, i); dressStar(i); });
     };
     const goHome = () => {
         sel = -1;
-        flyTo(new V3(0, 2.2, home), 0, -Math.atan2(2.2, home), 1.4);
+        const p = new V3(0, 2.2, home);
+        flyTo(p, 0, -Math.atan2(2.2, home), 1.4, () => engage(new V3(), -1));
     };
-    const touch = () => { lastTouch = performance.now(); fly = null; };
+    const touch = () => { lastTouch = performance.now(); };
 
     const onResize = () => {
         const w = holder.clientWidth, h = holder.clientHeight;
@@ -454,7 +532,7 @@ async function renderStars() {
     const ro = new ResizeObserver(onResize);
     ro.observe(holder);
     onResize();
-    st.pos.set(0, 2.2, home); lookAtOrigin(); applyCam();
+    st.pos.set(0, 2.2, home); engage(new V3(), -1); placeOrbit(); applyCam();
 
     const pv = new V3();
     const pick = (e) => {
@@ -484,61 +562,78 @@ async function renderStars() {
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('pointerdown', (e) => {
         cv.focus(); cv.setPointerCapture(e.pointerId); touch();
-        drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, pan: e.button === 2 || e.button === 1 || e.shiftKey };
+        drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), pan: e.button === 2 || e.button === 1 || e.shiftKey };
+        if (orb) orb.vaz = orb.vel = 0;
     });
     cv.addEventListener('pointermove', (e) => {
         lastTouch = performance.now();
         if (!drag) { hover = pick(e); refreshTip(); return; }
+        if (fly) return;
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-        drag.x = e.clientX; drag.y = e.clientY;
+        const secs = Math.max(0.008, (lastTouch - drag.t) / 1000);
+        drag.x = e.clientX; drag.y = e.clientY; drag.t = lastTouch;
         if (drag.pan) {
+            release();
             const k = clamp(st.pos.length(), 4, 40) * 2 * tanBase / cv.clientHeight;
             const right = new V3().setFromMatrixColumn(cam.matrix, 0), up = new V3().setFromMatrixColumn(cam.matrix, 1);
             st.pos.addScaledVector(right, -dx * k).addScaledVector(up, dy * k);
-        } else if (st.pos.length() > 8) {
-            orbitBy(-dx * 0.006, dy * 0.006);
         } else {
-            st.yaw -= dx * 0.004;
-            st.pitch = clamp(st.pitch + dy * 0.004, -1.5, 1.5);
+            // looking at the center again from far away re-locks the orbit on it
+            if (!orb && st.pos.length() > 8 && st.pos.clone().negate().normalize().dot(fwdOf()) > 0.97) engage(new V3(), -1);
+            if (orb) {
+                orb.taz -= dx * 0.006;
+                orb.tel = clamp(orb.tel + dy * 0.006, -1.3, 1.3);
+                orb.vaz = clamp(-dx * 0.006 / secs, -4, 4);
+                orb.vel = clamp(dy * 0.006 / secs, -3, 3);
+            } else {
+                st.yaw -= dx * 0.004;
+                st.pitch = clamp(st.pitch + dy * 0.004, -1.5, 1.5);
+            }
         }
         hover = -1; refreshTip();
     });
     cv.addEventListener('pointerup', (e) => {
         const wasClick = drag && !drag.pan && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4;
+        // holding still before letting go cancels the fling
+        if (orb && drag && performance.now() - drag.t > 80) orb.vaz = orb.vel = 0;
         drag = null;
         if (wasClick) {
             const i = pick(e), now = performance.now();
             if (i >= 0 && i === sel && now - selAt > 450) openFactInMemory(rows[i].fact);
             else if (i >= 0 && i !== sel) { sel = i; selAt = now; flyToStar(i); }
-            else if (i < 0) sel = -1;
+            else if (i >= 0 && !fly && (!orb || orb.star !== i)) flyToStar(i);
+            else if (i < 0) { sel = -1; if (orb && orb.star >= 0) release(); }
         }
         hover = pick(e); refreshTip();
     });
+    cv.addEventListener('pointercancel', () => { drag = null; });
     cv.addEventListener('pointerleave', () => { if (!drag) { hover = -1; refreshTip(); } });
     cv.addEventListener('wheel', (e) => {
         e.preventDefault(); touch();
-        st.vel.addScaledVector(fwdOf(), -e.deltaY * 0.012);
+        if (orb) orb.tr = clamp(orb.tr * Math.exp(e.deltaY * 0.0012), orb.star >= 0 ? 1.2 : 6, orb.star >= 0 ? 9 : 70);
+        else { fly = null; st.vel.addScaledVector(fwdOf(), -e.deltaY * 0.012); }
     }, { passive: false });
-    cv.addEventListener('dblclick', goHome);
+    cv.addEventListener('dblclick', (e) => { if (pick(e) < 0) goHome(); });
     cv.addEventListener('keydown', (e) => {
         const k = e.key.toLowerCase();
-        if (k.length === 1 && 'wasdqe'.includes(k)) { keys[k] = true; touch(); e.preventDefault(); }
+        if (k.length === 1 && 'wasdqe'.includes(k)) { keys[k] = true; touch(); fly = null; release(); sel = -1; refreshTip(); e.preventDefault(); }
         if (e.key === 'Shift') keys.shift = true;
     });
     cv.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; if (e.key === 'Shift') keys.shift = false; });
     cv.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
     hint.textContent = (q ? matches + ' of ' + rows.length + ' match "' + q + '"' : rows.length + ' memories') +
-        '  ·  drag: orbit / look  ·  scroll or W/S: fly  ·  A/D Q/E: strafe  ·  shift: boost  ·  click a star: fly to it  ·  double-click: home';
+        '  ·  click a star: orbit it  ·  drag: spin  ·  scroll: zoom  ·  WASD Q/E: fly free  ·  shift: boost  ·  double-click space: home';
     refreshTip();
 
     const R = new V3(), U = new V3(), B = new V3();
     let last = performance.now(), shownSpeed = '';
+    const prevPos = st.pos.clone(), warp = new V3();
     const loop = () => {
         if (!cv.isConnected || memUI.tab !== 'stars') {
             ro.disconnect(); rd.dispose(); rd.forceContextLoss();
-            [dustGeo, starGeo, lineGeo].forEach((g) => g.dispose());
-            [dustMat, starMat, lineMat, ring.material, ...nebs.map((n) => n.material)].forEach((m) => m.dispose());
+            [dustGeo, starGeo, lineGeo, circle, spokeGeo, cometGeo].forEach((g) => g.dispose());
+            [dustMat, starMat, lineMat, ring.material, ...nebs.map((n) => n.material), ...hoops.map((h) => h.material), mote.material, spokeMat, cometMat, flash.material, ...waves.map((w) => w.material), ...pulses.map((p) => p.material)].forEach((m) => m.dispose());
             nebTex.dispose(); ringTex.dispose();
             return;
         }
@@ -562,23 +657,42 @@ async function renderStars() {
         const L = st.pos.length();
         if (L > 70) st.vel.addScaledVector(st.pos, -(L - 70) * 0.6 * dt);
 
+        let bank = 0;
         if (fly) {
             fly.t += dt / fly.dur;
             const t = Math.min(1, fly.t), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
             st.pos.lerpVectors(fly.p0, fly.p1, e);
             st.yaw = fly.y0 + angDiff(fly.y1, fly.y0) * e;
             st.pitch = fly.pt0 + (fly.pt1 - fly.pt0) * e;
-            if (t >= 1) fly = null;
-        } else if (!drag && now - lastTouch > 4500 && speed < 0.2 && sel < 0 && hover < 0 && st.pos.length() > 8) {
-            if (st.pos.clone().negate().normalize().dot(fwdOf()) > 0.97) orbitBy(0.07 * dt, 0);
+            if (t >= 1) { const then = fly.then; fly = null; if (then) then(); }
+        } else if (orb) {
+            if (!drag) {
+                orb.taz += orb.vaz * dt;
+                orb.tel = clamp(orb.tel + orb.vel * dt, -1.3, 1.3);
+                const decay = Math.exp(-dt * 2.6);
+                orb.vaz *= decay; orb.vel *= decay;
+                if (now - lastTouch > (orb.star >= 0 ? 900 : 4500) && hover < 0) orb.taz += (orb.star >= 0 ? 0.22 : 0.07) * dt;
+            }
+            const k = 1 - Math.exp(-dt * 11), step = (orb.taz - orb.az) * k;
+            orb.az += step;
+            orb.el += (orb.tel - orb.el) * k;
+            orb.r += (orb.tr - orb.r) * k;
+            bank = clamp(step / Math.max(dt, 0.001) * 0.045, -0.12, 0.12);
+            placeOrbit();
         }
+        roll += (bank - roll) * Math.min(1, dt * 5);
 
-        const targetFov = BASE_FOV + (speed / 34) * 24;
+        const targetFov = BASE_FOV + (speed / 34) * 24 + (fly ? Math.sin(Math.PI * Math.min(1, fly.t)) * 18 : 0);
         cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 6);
         cam.updateProjectionMatrix();
         applyCam();
         R.setFromMatrixColumn(cam.matrix, 0); U.setFromMatrixColumn(cam.matrix, 1); B.setFromMatrixColumn(cam.matrix, 2);
-        shared.uVel.value.set(st.vel.dot(R), st.vel.dot(U), st.vel.dot(B));
+        // streak the stars during automatic flights too, not only in free flight
+        if (fly) warp.copy(st.pos).sub(prevPos).divideScalar(Math.max(dt, 0.001)).multiplyScalar(2.5);
+        else warp.multiplyScalar(Math.exp(-dt * 8));
+        prevPos.copy(st.pos);
+        const streak = warp.clone().add(st.vel);
+        shared.uVel.value.set(streak.dot(R), streak.dot(U), streak.dot(B));
         shared.uPx.value = cv.clientHeight * rd.getPixelRatio() / (2 * Math.tan(cam.fov / 2 * Math.PI / 180));
         shared.uTime.value = now / 1000;
 
@@ -590,6 +704,59 @@ async function renderStars() {
         if (si >= 0) {
             ring.position.set(P[si * 3], P[si * 3 + 1], P[si * 3 + 2]);
             ring.scale.setScalar(Math.max(0.12, cam.position.distanceTo(ring.position) * 0.075));
+        }
+        const lock = orb ? orb.star : -1;
+        if (lock >= 0 && lock !== haloFor) dressStar(lock);
+        haloIn = clamp(haloIn + (lock >= 0 ? dt : -dt) * 2.5, 0, 1);
+        halo.visible = spokes.visible = haloIn > 0;
+        if (haloIn > 0) {
+            const t = now / 1000;
+            hoops.forEach((h, i) => {
+                h.rotation.x += dt * (0.5 - i * 0.28);
+                h.rotation.y += dt * (0.25 + i * 0.17);
+                h.material.opacity = haloIn * (0.55 - i * 0.12);
+            });
+            halo.scale.setScalar(0.6 + 0.4 * haloIn + 0.025 * Math.sin(t * 2.4));
+            mote.position.set(Math.cos(t * 1.8) * 0.46, Math.sin(t * 1.8) * 0.18, Math.sin(t * 1.8) * 0.42);
+            mote.material.opacity = haloIn;
+            spokeMat.opacity = haloIn * (0.28 + 0.12 * Math.sin(t * 2));
+            ring.visible = ring.visible && si !== lock;
+        }
+        burstT += dt;
+        waves.forEach((w, i) => {
+            const t = clamp((burstT - i * 0.18) / 0.9, 0, 1);
+            w.visible = t > 0 && t < 1;
+            w.position.copy(halo.position);
+            w.scale.setScalar(0.2 + (1 - Math.pow(1 - t, 3)) * (3.2 - i));
+            w.material.opacity = (1 - t) * 0.9;
+        });
+        flash.visible = burstT < 0.6;
+        flash.position.copy(halo.position);
+        flash.scale.setScalar(0.5 + burstT * 3);
+        flash.material.opacity = clamp(1 - burstT / 0.6, 0, 1);
+        pulses.forEach((p, i) => {
+            const end = links[i];
+            p.visible = haloIn > 0 && !!end;
+            if (!p.visible) return;
+            const t = (now / 1600 + i * 0.37) % 1;
+            p.position.lerpVectors(halo.position, end, t);
+            p.scale.setScalar(0.14);
+            p.material.opacity = haloIn * Math.sin(Math.PI * t);
+        });
+        cometT += dt; cometNext -= dt;
+        if (cometNext <= 0) {
+            cometT = 0; cometNext = 3 + Math.random() * 5;
+            const side = Math.random() < 0.5 ? -1 : 1;
+            cometP.set(side * (4 + Math.random() * 8), 3 + Math.random() * 7, -26).applyMatrix4(cam.matrixWorld);
+            cometV.set(-side * (14 + Math.random() * 10), -(6 + Math.random() * 6), 0).applyQuaternion(cam.quaternion);
+        }
+        comet.visible = cometT < 1.1;
+        if (comet.visible) {
+            const head = cometP.clone().addScaledVector(cometV, cometT), tail = head.clone().addScaledVector(cometV, -0.22);
+            const a = cometGeo.attributes.position;
+            a.setXYZ(0, head.x, head.y, head.z); a.setXYZ(1, tail.x, tail.y, tail.z);
+            a.needsUpdate = true;
+            cometMat.opacity = Math.sin(Math.PI * cometT / 1.1);
         }
         const sTxt = speed > 0.4 ? 'speed ' + speed.toFixed(1) : '';
         if (sTxt !== shownSpeed) { speedEl.textContent = sTxt; shownSpeed = sTxt; }
