@@ -71,6 +71,7 @@ def summarize_turns(turns: list, existing_summary: str = "") -> str:
     prompt = f"""{prior}Fold this new conversation segment into an updated running summary.
 Keep it to 2-3 sentences. Preserve anything factual, emotional, or likely to be
 referenced again. Be concise.
+Drop one-off details such as a schedule or times from an email unless the person is still discussing them.
 
 New segment:
 {convo_text}"""
@@ -239,6 +240,10 @@ If a fact is only true until a certain date (an exam, a trip, a deadline, "tomor
 "expires": "YYYY-MM-DD" = the last day it still matters. If it describes something that HAPPENED (an
 event, not a lasting trait), add "kind": "episode" and put the date in the fact, e.g.
 "User bombed a presentation on 2026-10-20". Otherwise leave both out.
+Schedules, timetables, meeting times and plans for a specific day or week (including ones read out of an
+email or document) are only true until they pass: always give them an "expires" date.
+If the exchange creates a running joke, a nickname or a shared reference only the two of them would get,
+store it with category "inside_joke".
 
 Also rate every fact: "salience" from 0 to 1 (how much it would matter to the person: a small preference 0.3, a big life event 0.9)
 and "valence" from -1 to 1 (how good or bad it was for them: bombed a presentation -0.7, got a job 0.9, neutral 0).
@@ -317,7 +322,7 @@ def save_facts(facts: list[dict], source_id=None):
             )
         else:
             sal = f.get("salience")
-            importance = 0.9 if f["category"] in CORE_CATEGORIES else (0.5 if sal is None else round(0.35 + 0.5 * sal, 2))
+            importance = 0.9 if f["category"] in CORE_CATEGORIES else (0.5 if sal is None else round(min(0.8, 0.35 + 0.5 * sal), 2))
             cur = con.execute(
                 "INSERT INTO facts (fact, category, subject, last_referenced, importance, valid_until, kind, source_id, valence, salience) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

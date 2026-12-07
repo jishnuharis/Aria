@@ -47,6 +47,10 @@ def orb_work(on: bool, name: str = ""):
     _js(f"window.setStatusLine && window.setStatusLine({json.dumps(label)})")
 
 
+def orb_express(text: str):
+    _js(f"window.expressFromText && window.expressFromText({json.dumps(text)})")
+
+
 def orb_recall(n: int):
     _js(f"window.orbRecall && window.orbRecall({int(n)})")
 

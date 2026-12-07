@@ -1,11 +1,13 @@
 import re
+import random
 
 from datetime import datetime, timezone
 from core.persona import build_persona_prompt, load_persona
 from core.mood import mood_to_prompt
-from core import memory, reply_parser, reflection, relationship, curiosity, goals
+from core import memory, reply_parser, reflection, relationship, curiosity, goals, repeat_guard, callbacks
 
-SPLIT_NOTE = ("Usually you send one message. If a second short message would feel natural "
+SPLIT_NOTE = ("Usually you send one message. Sometimes a real person sends a quick reaction first and the real thought "
+              "right after, or two short messages in a row. If a second short message would feel natural "
               "(a new thought, not a restatement), put it after a line containing only ---. Max 4. "
               "Only write --- on its own line between two real messages. Never put it at the "
               "end of a message, and never inside a sentence.")
@@ -68,6 +70,37 @@ TOOL_NOTE = (
     "This overrides any brevity rule."
 )
 
+REACT_NOTE = ("This time you may react instead of answering fully, like a friend would. If it fits (good news, a joke, "
+              "something surprising, a quick share that needs no answer), start your whole reply with one tag like [react:\U0001F440] "
+              "using one of these: \U0001F440 \U0001F914 \U0001F923 \u2764 \U0001F525 \U0001F970 \U0001F92F \U0001F622 \U0001F389 \U0001F917 \U0001F44D \U0001F4AF. "
+              "After the tag you can add a few words, or nothing at all. If they need an answer, skip the tag and just answer.")
+
+EDGE_NOTE = ("This time, let a little personality show: tease them lightly, push back on something they said, or share a "
+             "small stubborn opinion. Stay warm underneath, never mean, and never about anything painful or serious.")
+
+SHAPE_NOTES = {
+    "tiny": "This time keep it tiny: a few words, a reaction, or one short line. No explanation.",
+    "burst": "This time send two or three quick short messages in a row instead of one (put --- between them), like texting while excited.",
+}
+
+def turn_nudge(user_text: str, mood: dict, allow_split: bool = True) -> str:
+    text = (user_text or "").strip()
+    if not text or "?" in text or len(text.split()) > 30 or mood.get("concern", 0.0) >= 0.5:
+        return ""
+    roll = random.random()
+    if roll < 0.10:
+        return REACT_NOTE
+    if roll < 0.22:
+        rel = relationship.get()
+        if rel["closeness"] >= 0.35 and rel["tension"] < 0.15:
+            return EDGE_NOTE
+    if roll < 0.45:
+        excited = mood.get("energy", 0.5) > 0.65 and mood.get("playfulness", 0.5) > 0.55
+        if excited and allow_split and random.random() < 0.6:
+            return SHAPE_NOTES["burst"]
+        return SHAPE_NOTES["tiny"]
+    return ""
+
 
 def time_context() -> str:
     now = datetime.now()
@@ -84,6 +117,10 @@ def time_context() -> str:
             s += f" You last talked about {gap_h / 24:.0f} day(s) ago."
         elif gap_h >= 4:
             s += f" You last talked about {gap_h:.0f} hours ago."
+        if gap_h >= 4:
+            ending = callbacks.last_exchange()
+            if ending:
+                s += f" The last thing said before that gap: {ending}. You can pick that thread back up if it fits; never recite it."
     return s + " Let it color your greetings and tone; don't announce the time."
 
 
@@ -114,7 +151,7 @@ def _clean_history(history: list) -> list:
     return cleaned
 
 
-def build_prompt(user_text: str, history: list, mood: dict, facts: list[str], summary: str = "", allow_split: bool = False, channel=None, reply_to=None) -> list[dict]:
+def build_prompt(user_text: str, history: list, mood: dict, facts: list[str], summary: str = "", allow_split: bool = False, channel=None, reply_to=None, callback=None, nudge: str = "") -> list[dict]:
     persona = load_persona()
     system_prompt = build_persona_prompt(persona)
 
@@ -126,7 +163,7 @@ def build_prompt(user_text: str, history: list, mood: dict, facts: list[str], su
         system_prompt += "\n\n" + ab
     
     if allow_split:
-             system_prompt += "\n\n" + SPLIT_NOTE
+        system_prompt += "\n\n" + SPLIT_NOTE
 
 
     relevant = memory.retrieve_relevant_facts(user_text, subject="aria", limit=4, core_count=0)
@@ -153,6 +190,13 @@ def build_prompt(user_text: str, history: list, mood: dict, facts: list[str], su
         system_prompt += f"\n\nEarlier conversation (summary, don't recite): {summary}"
     if facts:
         system_prompt += "\n\n" + MEMORY_NOTE + "\n" + "\n".join(f"- {f}" for f in facts)
+
+    told = repeat_guard.block()
+    if told:
+        system_prompt += "\n\n" + told
+    if callback:
+        system_prompt += ("\n\nA moment from your past with them that you could bring back, only if it fits naturally, "
+                          f"at most once, and without announcing that you remembered: {callback}")
     
     system_prompt += "\n\n" + mood_to_prompt(mood)
     system_prompt += "\n\n" + time_context()
@@ -169,6 +213,9 @@ def build_prompt(user_text: str, history: list, mood: dict, facts: list[str], su
     hint = length_hint(user_text)
     if hint:
          system_prompt += "\n\n" + hint
+
+    if nudge:
+        system_prompt += "\n\n" + nudge
 
     messages = [{"role": "system", "content": system_prompt}]
     messages.extend(_clean_history(history))

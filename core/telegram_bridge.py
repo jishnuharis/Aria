@@ -61,7 +61,7 @@ def _answer_media(msg: dict):
         send("i couldn't open that one, sorry. can you try again or type it?")
         return
     if text:
-        _answer(text, _reply_context(msg))
+        _answer(text, _reply_context(msg), msg.get("message_id"))
     else:
         send("i couldn't make that out. can you say it again?")
 
@@ -100,6 +100,17 @@ def send(text: str):
         requests.post(f"{API}/sendMessage", json={"chat_id": TELEGRAM_CHAT_ID, "text": text[:4096]}, timeout=10)
     except requests.RequestException as e:
         print(f"[telegram] send failed: {str(e).replace(TELEGRAM_BOT_TOKEN, '***')}")
+
+
+def react(message_id, emoji: str):
+    if not enabled() or not message_id or not emoji:
+        return
+    try:
+        requests.post(f"{API}/setMessageReaction", timeout=10, json={
+            "chat_id": TELEGRAM_CHAT_ID, "message_id": message_id,
+            "reaction": [{"type": "emoji", "emoji": emoji}]})
+    except requests.RequestException as e:
+        print(f"[telegram] reaction failed: {str(e).replace(TELEGRAM_BOT_TOKEN, '***')}")
 
 
 def send_button(text: str, buttons: list, stacked: bool = True):
@@ -278,7 +289,7 @@ def _typing_loop(stop: threading.Event):
         stop.wait(4)
 
 
-def _answer(text: str, reply_to=None):
+def _answer(text: str, reply_to=None, message_id=None):
     from core import agent
     _ui("user", text)
     stop = threading.Event()
@@ -289,8 +300,15 @@ def _answer(text: str, reply_to=None):
         send(part)
         _ui("assistant", part, mood, trace_id)
 
+    def on_react(emoji, mood, trace_id=None):
+        stop.set()
+        if message_id:
+            react(message_id, emoji)
+        else:
+            send(emoji)
+
     try:
-        agent.run_turn(text, on_message, on_typing=_typing_once, speak=False, channel="telegram", reply_to=reply_to)
+        agent.run_turn(text, on_message, on_typing=_typing_once, speak=False, channel="telegram", reply_to=reply_to, on_react=on_react)
     except Exception as e:
         print(f"[telegram] turn failed: {e}")
         send("hmm, something broke on my side. try again?")
@@ -322,7 +340,7 @@ def _poll():
                 if text and _command_name(text) in COMMANDS:
                     threading.Thread(target=_run_command, args=(text,), daemon=True).start()
                 elif text:
-                    threading.Thread(target=_answer, args=(text, _reply_context(msg)), daemon=True).start()
+                    threading.Thread(target=_answer, args=(text, _reply_context(msg), msg.get("message_id")), daemon=True).start()
                 elif msg.get("voice") or msg.get("audio") or msg.get("photo"):
                     threading.Thread(target=_answer_media, args=(msg,), daemon=True).start()
         except Exception as e:

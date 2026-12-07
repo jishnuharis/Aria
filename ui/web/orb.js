@@ -548,6 +548,9 @@ const EXPR_RULES = [
     [/\b(careful|warning|worried|risky|dangerous)\b|⚠/i, 'wary'],
     [/\b(hmm+|let me think|not sure|i wonder)\b|🤔/i, 'thoughtful'],
     [/\b(unfortunately|ugh|sigh|that sucks)\b|😔|😞|😢/i, 'sad'],
+    [/👀|🤯|😱|🤨/i, 'surprised'],
+    [/🎉|🔥|💯|👍/i, 'proud'],
+    [/❤|🥰|😍|🤗/i, 'soft'],
 ];
 const EXPR_GESTURE = { surprised: 'perk', soft: 'nod' };
 window.expressFromText = (text) => {
@@ -701,6 +704,31 @@ hoverE1.addEventListener('mousemove', (e) => {
 });
 hoverE1.addEventListener('mouseleave', () => { lastMX = null; });
 
+let lastInputT = performance.now(), nextIdleAct = 0, drowsy = 0;
+['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart'].forEach((ev) => {
+    window.addEventListener(ev, () => {
+        const now = performance.now(), away = (now - lastInputT) / 1000;
+        lastInputT = now;
+        if (away >= 90 && !is_sleeping) window.orbWelcomeBack(away);
+    }, { passive: true });
+});
+
+window.orbWelcomeBack = (secs) => {
+    if (secs >= 20 * 60)     { window.orbGesture('stretch'); window.setExpression('soft'); }
+    else if (secs >= 5 * 60) { window.orbGesture('perk'); window.setExpression('soft', 0.8); }
+    else                     { window.orbGesture('perk'); }
+    wakeFlash = Math.max(wakeFlash, 0.4);
+};
+
+function idleAct(d) {
+    const r = Math.random();
+    if (r < 0.45)                   window.lookAt((Math.random() * 2 - 1) * 0.9, (Math.random() * 2 - 1) * 0.6, 1.2 + Math.random() * 1.5);
+    else if (r < 0.65)              window.orbGesture('hmm');
+    else if (r < 0.80)              window.setExpression('thoughtful');
+    else if (r < 0.92 && d > 0.3)   window.orbGesture('sigh');
+    else                            window.orbGesture('mm');
+}
+
 window.setOrbAccent = (hex) => {
     COOL_COLOR.set(hex); COOL_COLOR.getHSL(_coolHSL);
     _warmHue = _warmHSL.h; if (_warmHue < _coolHSL.h) _warmHue += 1;
@@ -721,6 +749,17 @@ function tickExtras(dt, sleepFactor) {
         window.setExpression('amused');
         window.orbGesture('laugh');
         shimmerEnv = 0.6;
+    }
+
+    const idleS = (performance.now() - lastInputT) / 1000;
+    const calmNow = !isSpeaking && !isListening && !isWorking && !isThinking && !is_sleeping && !petting;
+    const drowsyTarget = calmNow ? Math.min(1, Math.max(0, (idleS - 240) / 360)) : 0;
+    drowsy += (drowsyTarget - drowsy) * k(0.5);
+    baseFx.lid = 0.35 * drowsy;
+    baseFx.slow = drowsy;
+    if (calmNow && idleS > 45 && performance.now() > nextIdleAct) {
+        nextIdleAct = performance.now() + (9000 + Math.random() * 16000) * (1 + drowsy);
+        idleAct(drowsy);
     }
 
     probe.visible = workEnv > 0.02;

@@ -158,9 +158,8 @@ Every suite that builds a prompt (including some offline tests and the whole-tur
 | Telegram bridge and commands | ❌ none |
 | Autonomous loop timing and quiet hours | ❌ none (only the proactive helpers) |
 | Wake detection and morning check-in | ❌ none |
-| Voice (STT, hands-free, TTS, Applio fallback) | ❌ none; `tests/voice_tests/` holds manual audio samples and `tts_test.py` |
+| Voice (STT, hands-free, TTS, Applio fallback) | ❌ none |
 | UI (`Api`, web layer) | ❌ none |
-| `tests/persona_probe.py` | empty placeholder |
 
 The uncovered rows are also the riskiest ones, because they are the parts that act in the outside world. They are the best place to add tests next.
 

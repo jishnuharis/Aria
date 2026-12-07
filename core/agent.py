@@ -6,7 +6,7 @@ import json
 
 from datetime import datetime, timedelta
 
-from core import memory, mood, prompt_builder, proactive, state, toolbox, voice_output, reply_parser, trace, relationship, events, engagement
+from core import memory, mood, prompt_builder, proactive, state, toolbox, voice_output, reply_parser, trace, relationship, events, engagement, repeat_guard, callbacks
 from core.inference import get_reply, chat_with_tools
 
 _VERBATIM_EMAIL = re.compile(
@@ -22,6 +22,26 @@ _seq_lock = threading.Lock()
 LAST_SECOND_CHANCE = 0.12
 
 EMPTY_FALLBACK = "hmm... my brain blanked on that one. try me again?"
+REACTIONS = {"\U0001F440", "\U0001F914", "\U0001F923", "\u2764", "\U0001F525", "\U0001F970", "\U0001F92F", "\U0001F622",
+             "\U0001F389", "\U0001F917", "\U0001F44D", "\U0001F601", "\U0001F4AF", "\U0001F64F", "\U0001F60D",
+             "\U0001F971", "\U0001F634", "\U0001F928", "\U0001F631"}
+_REACT_TAG = re.compile(r"^\s*\[react:\s*([^\]\s]+?)\s*\]\s*")
+
+
+def split_reaction(reply: str):
+    m = _REACT_TAG.match(reply or "")
+    if not m:
+        return None, reply
+    emoji = m.group(1).replace("\ufe0f", "")
+    return (emoji if emoji in REACTIONS else None), reply[m.end():]
+
+
+def _pace(m: dict) -> float:
+    if m.get("energy", 0.5) > 0.7 and m.get("playfulness", 0.5) > 0.6:
+        return 0.5
+    if m.get("concern", 0.0) >= 0.5:
+        return 1.4
+    return 1.0
 
 
 def _verbatim_email(user_text: str):
@@ -46,7 +66,12 @@ def _typing_delay(text: str) -> float:
 
 def _read_delay(m: dict, reply_len: int, elapsed: float) -> float:
     target = 0.4 + (1.0 - m.get("energy", 0.5)) * 1.4 + m.get("concern", 0.0) * 0.8 + min(1.5, reply_len * 0.012)
-    return max(0.0, min(3.5, target) - elapsed)
+    if m.get("concern", 0.0) >= 0.5:
+        target += 1.5
+    elif m.get("energy", 0.5) > 0.7 and m.get("playfulness", 0.5) > 0.6:
+        target *= 0.5
+    target *= random.uniform(0.85, 1.25)
+    return max(0.0, min(5.0, target) - elapsed)
 
 
 def _wait(seconds: float, my_seq: int) -> bool:
@@ -69,9 +94,13 @@ def _deliver_rate(part, on_message, mood_, trace_id, speak, channel, t_user):
 
 
 
-def _learn(user_text: str, turns: list, source_id=None):
+def _learn(user_text: str, turns: list, source_id=None, told=None):
+    reply_text = " ".join(t["content"] for t in turns if t["role"] == "assistant")
     try:
-        reply_text = " ".join(t["content"] for t in turns if t["role"] == "assistant")
+        repeat_guard.note(reply_text, told or [])
+    except Exception as e:
+        print(f"[learn] repeat note failed: {e}")
+    try:
         memory.save_facts(memory.extract_facts(user_text, reply_text), source_id=source_id)
         memory.update_summary()
     except Exception as e:
@@ -95,7 +124,7 @@ def _quick_decide(text: str):
     return guard.decide(ids[0], bool(ok), announce=False)[1][:300]
 
 
-def run_turn(user_text: str, on_message, on_typing=None, speak: bool = True, channel: str = "app", reply_to=None, hint=None):
+def run_turn(user_text: str, on_message, on_typing=None, speak: bool = True, channel: str = "app", reply_to=None, hint=None, on_react=None):
     global _turn_seq
     with _seq_lock:
         _turn_seq += 1
@@ -133,10 +162,13 @@ def run_turn(user_text: str, on_message, on_typing=None, speak: bool = True, cha
         voice_output.set_mood(current_mood)
 
         facts = memory.retrieve_relevant_facts(user_text, mood=current_mood, mark_vague=True)
+        facts = repeat_guard.filter_facts(facts, user_text)
         if facts:
             events.orb_recall(len(facts))
         state._set("last_retrieved_facts", json.dumps(facts))
-        messages = prompt_builder.build_prompt(user_text, history, current_mood, facts, summary=summary, allow_split=allow_continuation, channel=channel, reply_to=reply_to)
+        callback = callbacks.pick_callback(user_text, current_mood)
+        nudge = "" if toolbox.needs_lookup(user_text) else prompt_builder.turn_nudge(user_text, current_mood, allow_split=allow_continuation)
+        messages = prompt_builder.build_prompt(user_text, history, current_mood, facts, summary=summary, allow_split=allow_continuation, channel=channel, reply_to=reply_to, callback=callback, nudge=nudge)
 
         if wake_message:
             messages[0]["content"] += "\n\n" + wake_message
@@ -165,18 +197,29 @@ def run_turn(user_text: str, on_message, on_typing=None, speak: bool = True, cha
             except RuntimeError:
                 reply = ""
 
+        reaction = None
+        if not tool_used:
+            reaction, reply = split_reaction(reply)
+
         parts = reply_parser.split_reply(reply, allow_split=allow_continuation, tool_used=bool(tool_used), max_parts=MAX_MESSAGES_PER_TURN)
         parts = [prompt_builder.strip_untrusted(prompt_builder.strip_note_leaks(p)) if not tool_used
                  else prompt_builder.strip_untrusted(p) for p in parts]
 
         memory.save_mood(current_mood)
-        trace_id = trace.finish(reply)
+        trace_id = trace.finish(reply or reaction or "")
 
         _wait(_read_delay(current_mood, len(reply), time.monotonic() - t0), my_seq)
 
         late_part = None
         if len(parts) >= 2 and not tool_used and random.random() < LAST_SECOND_CHANCE:
             late_part = parts.pop()
+
+        if reaction:
+            events.orb_express(reaction)
+            if on_react:
+                on_react(reaction, current_mood, trace_id)
+            elif not parts:
+                on_message(None, current_mood, trace_id)
 
         if not parts:
             on_message(EMPTY_FALLBACK, current_mood, trace_id)
@@ -187,7 +230,7 @@ def run_turn(user_text: str, on_message, on_typing=None, speak: bool = True, cha
                     break
                 if on_typing:
                     on_typing()
-                if not _wait(_typing_delay(part), my_seq):
+                if not _wait(_typing_delay(part) * _pace(current_mood), my_seq):
                     break
             all_new_turns.append({"role": "assistant", "content": part})
             on_message(part, current_mood, trace_id)
@@ -202,4 +245,4 @@ def run_turn(user_text: str, on_message, on_typing=None, speak: bool = True, cha
         engagement.note_surfaced(" ".join(parts), trace_id, user_text)
         source_id = memory.last_message_id()
 
-    threading.Thread(target=_learn, args=(user_text, all_new_turns, source_id), daemon=True).start()
+    threading.Thread(target=_learn, args=(user_text, all_new_turns, source_id, list(facts) + ([callback] if callback else [])), daemon=True).start()    

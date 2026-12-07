@@ -151,7 +151,6 @@ evals/                  run_evals.py  test_aria_upgrade.py
 - **Not in the snapshot:** `data/` (persona, database, Google credentials and tokens) and `.env`.
 - **Voice conversion** depends on an external Applio server. If it fails, Aria falls back to plain edge-tts audio for two minutes before retrying.
 - **Not built yet:** a memory-graph view in the UI, explicit goal modelling, and automated tests for the assistant layer (approvals, jobs, Google, Telegram, voice). See the "Next" lists in the other docs.
-- `tests/persona_probe.py` is an empty placeholder.
 
 ---
 

@@ -3,7 +3,7 @@ import random
 import threading
 import time
 from datetime import datetime, timedelta
-from core import memory, mood, state, agent, voice_output, curiosity, trace, proactive, reply_parser, planner, telegram_bridge, reflection, triggers, engagement
+from core import memory, mood, state, agent, voice_output, curiosity, trace, proactive, reply_parser, planner, telegram_bridge, reflection, triggers, engagement, repeat_guard
 from core.inference import get_reply
 from core.prompt_builder import build_prompt
 
@@ -113,7 +113,10 @@ def _generate_unprompted_message(current_mood: dict, trigger=None) -> str:
         system_note = f"You've decided to reach out on your own because: {trigger['reason']}"
     else:
         system_note = ("You've decided to reach out on your own: something small and natural, like a real person "
-                       "would if a thought crossed their mind, not necessarily a question.")
+                       "would if a thought crossed their mind, not necessarily a question. Only say things that are true "
+                       "for you: you can't watch films, hear music, scroll the internet or go outside, so never claim you "
+                       "just saw, heard, read or found something. Talk about a feeling, a thought, or something you "
+                       "actually know about them, and never mention an old email, schedule or plan unless it is still ahead.")
     system_note += (" Keep it short. Never mention that they haven't replied or been around, "
                     "and never make them feel guilty for being quiet.")
 
