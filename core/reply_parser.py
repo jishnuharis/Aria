@@ -1,6 +1,6 @@
 import re
 
-_MARKER_LINE = re.compile(r"(?m)^[ \t]*-{3,}[ \t]*$")
+_MARKER_LINE = re.compile(r"(?m)^[ \t]*-{3,}|-{3,}[ \t]*$")
 _EDGE = re.compile(r"^\s*-{3,}\s*|\s*-{3,}\s*$")
 _INLINE = re.compile(r"(?<=\S)[ \t]*-{3,}[ \t]*(?=\S)")
 

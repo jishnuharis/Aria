@@ -32,7 +32,9 @@ _DATA_DIR.mkdir(exist_ok=True)
 _applio_client: Client | None = None
 
 def _strip_emoji(text: str) -> str:
-    return emoji.replace_emoji(text, replace="").strip()
+    text = emoji.replace_emoji(text, replace="\x00")
+    text = re.sub(r"(?<=[A-Za-z0-9'\")])[ \t]*\x00+[ \t]*(?=\S)", ". ", text)
+    return re.sub(r"\s+", " ", text.replace("\x00", "")).strip()
 
 
 def _split_sentence(text: str) -> list[str]:
