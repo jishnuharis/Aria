@@ -4,17 +4,17 @@
 
 > *A reply can look right while the system underneath is wrong. Test the boundary, not the sentence.*
 
-[← Back to README](README.md) · [🏗️ Architecture](ARCHITECTURE.md) · [🛠️ Tools](TOOLS.md)
+[Back to README](README.md) · [Architecture](ARCHITECTURE.md) · [Tools](TOOLS.md)
 
 </div>
 
 ---
 
-This document describes the tests that exist in `evals/`, how to run them, and what they do **not** cover. Everything here is written from the source as of the newest file in the project (2026-11-30); nothing was executed to produce it, so no pass counts are claimed.
+This document describes the test suite in `evals/`, how to run it, and what it does not cover. It is written from the source at commit `6ad4bfc` (2026-12-08). Apart from listing the sections, nothing was executed to produce it, so no pass counts are claimed.
 
 ## 📑 Contents
 
-[Principles](#-principles) · [How to run](#-how-to-run) · [Test harness](#-test-harness) · [Offline suite](#-offline-suite-run_evalspy) · [Upgrade smoke tests](#-upgrade-smoke-tests-test_aria_upgradepy) · [Live and opt-in suites](#-live-and-opt-in-suites) · [Coverage map](#-coverage-map) · [Adding a test](#-adding-a-test) · [Next](#-next)
+[🔬 Principles](#-principles) · [🏃 How to run](#️-how-to-run) · [🧱 Test harness](#-test-harness) · [✅ Offline sections](#-offline-sections) · [🌐 Live and opt-in sections](#-live-and-opt-in-sections) · [🗺️ Coverage map](#️-coverage-map) · [➕ Adding a test](#-adding-a-test) · [🔭 Next](#-next)
 
 ---
 
@@ -27,163 +27,235 @@ Response:  "Okay!"
 
 ☝️ That reply proves nothing about memory. A real test checks **what changed** across the boundary: a row in `facts`, a tool call in the trace, which host a request went to, which provider was skipped.
 
-- **Deterministic where possible.** Offline tests replace the network with fakes and assert on stored data, ordering, errors and sanitised output.
-- **Probabilistic where unavoidable.** Live tests use the real models and check properties (a tool was used, a forbidden string is absent, length stayed short), not exact strings.
+- **Deterministic where possible.** Offline sections replace the network with fakes and assert on stored data, ordering, errors and sanitised output.
+- **Probabilistic where unavoidable.** Live sections use the real models and check properties (a tool was used, a forbidden string is absent, length stayed short), not exact strings.
 - **A pass is not intelligence.** It means a specific piece of software behaved as designed.
 
 ---
 
 ## ▶️ How to run
 
-From the project root:
+There is a single runner. From the project root:
 
 ```bash
-# offline, no API calls, safe to run any time
-python evals/run_evals.py
+python evals/run_evals.py                      # all offline sections: no API calls, never touches your data
+python evals/run_evals.py --list               # list every section, its group and what it covers
+python evals/run_evals.py --only jobs          # only sections whose name contains "jobs"
+python evals/run_evals.py --skip gmail         # leave out sections by name
+python evals/run_evals.py --json report.json   # also write a machine-readable report
+python evals/run_evals.py --strict             # warnings fail the run too
 
-# upgrade smoke tests (mood, relationship, triggers, reflection, curiosity project, prompt)
-python -m evals.test_aria_upgrade
-
-# opt-in, use real providers and your API quota
-python evals/run_evals.py --live --runs 3 --delay 3        # behaviour probes
-python evals/run_evals.py --live --only gold               # only probes whose name contains "gold"
-python evals/run_evals.py --skills --runs 2                # skill-drafting benchmark
-python evals/run_evals.py --voice                          # compare voice across providers
-python evals/run_evals.py --replay                         # re-run replies you flagged in the app
+# opt-in: these use real providers and your API quota
+python evals/run_evals.py --live --runs 3 --delay 3
+python evals/run_evals.py --live --probe prices
+python evals/run_evals.py --skills --runs 2
+python evals/run_evals.py --voice
+python evals/run_evals.py --replay             # reads your real database
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--live` | Run the behaviour probes against real providers |
-| `--only TEXT` | With `--live`, only probes whose name contains `TEXT` |
+| `--list` | List sections and exit |
+| `--only TEXT`, `--skip TEXT` | Include or exclude sections whose name contains `TEXT` (repeatable) |
+| `--quiet` | Print only failures, warnings and section headers |
+| `--strict` | Treat warnings as failures |
+| `--fail-fast` | Stop after the first section that has a failure |
+| `--json PATH` | Write a machine-readable report |
+| `--live` | Run the live behaviour probes and live service checks |
+| `--probe TEXT` | With `--live`, only probes whose name contains `TEXT` |
 | `--runs N` | Repeat each live probe or skill case `N` times |
 | `--delay S` | Seconds between live requests (default 3) |
-| `--skills` | Skill-forge benchmark (2–4 LLM calls per case) |
+| `--skills` | Skill-drafting benchmark (2 to 4 model calls per case) |
 | `--voice` | Compare Groq, Gemini and Ollama replies on eight prompts |
-| `--replay` | Re-run flagged replies from `reply_feedback`; **reads your real database** |
+| `--replay` | Re-run replies flagged in the app; **reads the real database** |
 
-Exit code is 0 only if every check passed. Each run ends with `passed/total` and the list of failed checks.
+The exit code is 0 only if every check passed. Each run ends with `passed/total`, the list of failed checks and a report of any subsystem left without a section.
 
-Every suite that builds a prompt (including some offline tests and the whole-turn test) reads `data/persona.json`, and there is no fallback if it is missing, so keep a persona file in place. Live tests also need API keys in `.env`.
+The offline sections need no `.env`, no `data/persona.json` and no running services. The live probes need API keys in `.env`. The browser section needs `playwright`; it is skipped, not failed, when the package is missing. Several sections (semantic retrieval, Google token handling) skip themselves when their optional library is not installed.
 
 ---
 
 ## 🧱 Test harness
 
-- **Isolated database.** Every test gets a fresh temp SQLite file created with the *pre-migration* tables (`facts`, `conversation_log`, `mood_history` as they first looked), then opened through `db.connect()`, so the migration path that real installs rely on is exercised on every test. Your real `companion.db` is never touched, except by `--replay`.
-- **Crash isolation.** `run_test` turns an exception into a recorded failure and restores patched globals (`DB_PATH`, `FILES_DIR`, `embeddings.ENABLED`), so one broken test does not hide the rest.
-- **No sound, no UI.** `core.agent` is imported with the audio layer stubbed out; the upgrade tests also stub `soundfile`, `edge_tts`, `gradio_client`, `emoji` and `webview` if they are missing.
-- **Embeddings off by default.** The runner disables the sentence-transformer model; the semantic-retrieval test turns it on itself and skips cleanly if the library is missing.
-- **Quota awareness.** Live probes back off on 429s, count a probe as skipped if it is rate-limited on every attempt, and stop the run if Groq reports a daily quota.
+- **Isolated databases.** Each section runs against a throwaway SQLite file, so the real `companion.db` is never touched (the exception is `--replay`). Sections that must see the project itself, such as the file and documentation checks, opt out of isolation.
+- **Fixture persona.** Offline sections build prompts from a fixture persona, so they run on any machine.
+- **Fake providers.** Inference, Telegram, Gmail, Calendar, speech and audio devices are replaced with fakes. Missing optional libraries are stubbed so imports still work.
+- **Crash isolation.** A section that raises is recorded as a failure and its patched globals are restored, so one broken section does not hide the rest.
+- **Checks, warnings and skips.** `check` fails the run, `warn` is reported (and fails only under `--strict`), and `skip` records why a section could not run.
+- **Embeddings off by default.** The semantic-retrieval section turns them on itself and skips cleanly if the library is missing.
+- **Quota awareness.** Live probes back off on 429 responses, count a probe as skipped if it is rate-limited on every attempt, and stop the run if Groq reports a daily quota.
 
 ---
 
-## ✅ Offline suite (`run_evals.py`)
+## ✅ Offline sections
 
-| Area | What is checked |
+The suite currently has 70 sections: 63 offline, 4 live, and one each for skills, voice and replay. The offline sections are grouped below.
+
+### Project integrity
+
+| Section | What is checked |
 |---|---|
-| **Memory writes** | Junk facts rejected; `replaces` removes a stale fact but never another subject's fact and never an id the model was not shown; duplicates merge instead of inserting; JSON parser copes with code fences and garbage |
-| **Supersession** | A changed preference replaces the old one rather than coexisting |
-| **Semantic retrieval** | "my computer broke" finds the laptop fact; "songs to practice" finds the guitar fact; an unrelated question retrieves nothing |
-| **Memory over time** | Expiry accepts near-future dates and rejects stale or nonsense ones; expired facts are not retrieved; a recent event outranks an old one; old expired facts are deleted; near-duplicates merge into the stronger; separate commitments never merge; 8+ old episodes roll up into one summary; a bad summary leaves the originals alone |
-| **Toolbox** | `read_file` reads allowed files, blocks `.env`, secret-looking names, files over 2 MB, wrong extensions, `../` traversal and absolute paths; calculator gets `847 * 39` and `2^3 + 1.5` right and refuses code, huge powers and divide-by-zero |
-| **Tool loop** | Model → tool → model round trip; falls back to a plain reply when tool calling fails |
-| **Rate limits** | 429 becomes `RateLimitError` with `retry_after`; "per day" is flagged as daily; fallback does not re-hit Groq; `fallback=False` re-raises; the live-test harness waits and retries, and stops on a daily quota |
-| **Provider failover** | Tools continue on Gemini when Groq is limited; a limited provider is parked and not contacted again; tools fall through to the local model; chat tries cloud first and background work tries local first; no provider configured gives a clean `ProviderError` |
-| **Provider chain** | `get_reply` moves to the next provider and raises `RuntimeError` when all fail |
-| **Empty replies** | An empty Groq reply is an error naming `finish_reason=length`; both tool turns and plain turns fail over to Gemini |
-| **Groq errors and payload** | A 400 surfaces Groq's message; real requests send a numeric temperature and `tool_choice="required"` when forced |
-| **Prompt leaks** | "User's name is…" leaks are scrubbed; ordinary replies untouched; never returns an empty reply; the memory note is in the system prompt |
-| **Prompt injection** | Web results carry the untrusted banner; a tricked `read_file(".env")` is refused; an invented tool name is rejected |
-| **Reply splitting** | `---` on its own line splits; stray, leading, trailing and inline markers are cleaned; tables survive; tool answers and sleep replies are never split; old saved replies are scrubbed before the model sees them |
-| **Proactive feedback** | Free to speak at first; a minimum gap follows each message; a reply marks it answered; ignored messages cut the multiplier to 0.3 and replies restore it; the daily cap stops her |
-| **Skill sandbox** | A harmless skill passes; a list of malicious patterns is rejected; every installed skill passes the check; safe skills load and unsafe ones are refused; loading does not run code; skills run in a separate process; a crash raises instead of taking Aria down; an infinite loop is cut off; output is capped at 4096 characters |
-| **Whole chat turn** | With a fake model: stray `---` never reaches the chat; a real split gives two messages; saved history contains no markers; replying to an unprompted message marks it answered; every turn leaves a trace |
+| Files and syntax | Required files exist and every Python file parses |
+| Every module imports | Each `core`, `ui` and `voice` module imports on its own, so a broken file is named |
+| Config matches `.env.example` | Every variable the code reads is documented, and every documented variable is read |
+| JavaScript and Python agree | Every `pywebview.api` call in the page maps to an `Api` method, and every pushed `window.*` function exists in the JavaScript |
+| No emoji in app text | No pictograph emoji in `core`, `ui`, `voice` or `tools` code (check-mark style symbols produce a warning) |
+| Docs numbers | The limits written in the documents (approval lifetime, Gmail and calendar caps, job limits, organizer limits, mail-watch and wake settings, autonomy intervals, voice-note length, research cap) equal the values in code |
+| `TOOLS.md` | Every tool in the reference tables exists, its stated tier matches `guard.TIERS`, every registered tool is documented, and the stated tool count matches the registry |
 
----
+### Data and memory
 
-## 🔼 Upgrade smoke tests (`test_aria_upgrade.py`)
-
-| Area | What is checked |
+| Section | What is checked |
 |---|---|
-| **Migration and memory** | Newer columns are added to an old database; a duplicate fact no longer crashes and stays one row; salience drives importance and valence is stored; a duplicate refreshes `valid_until`; strong matches are not tagged `[vague]`; mood saves and loads with `curiosity` and `cause`; old rows without curiosity still load |
-| **Mood and relationship** | Stress raises concern and records a cause that appears in the prompt; a voice hint can raise concern; a hostile message opens tension and the prompt has no sulking instructions; an apology reduces tension; reflection deltas are clamped to ±0.03; `nudge` raises curiosity and sets a cause |
-| **Triggers** | Nothing to say gives no trigger; an expiring fact gives an `upcoming` trigger once; old tension gives a top-priority `repair` trigger whose reason says not to make it heavy; a kind the user always ignores is suppressed; per-kind reply rates are reported |
-| **Reflection** | A changed mind replaces the old opinion; a second change inside a week is refused; shared moments are retrievable like normal memories |
-| **Curiosity project** | A project keeps notes; `recent_activity` lists real lookups |
-| **Prompt** | Relationship block, real activity, honesty rule and `[vague]` handling are present; a leaked `[vague]` tag is stripped from replies |
+| Database | A new database receives every table; an old one is upgraded in place |
+| Writes, replacement and dedupe | Junk facts are rejected; `replaces` removes a stale fact but never another subject's fact and never an id the model was not shown; duplicates merge instead of inserting |
+| Changed preference | A new preference replaces the old one |
+| Expiry, decay, consolidation, summaries | Expiry accepts near-future dates and rejects stale or nonsense ones; expired facts are not retrieved; a recent event outranks an old one; old expired facts are deleted; near-duplicates merge into the stronger; separate commitments never merge; 8 or more old episodes roll up into one summary; a bad summary leaves the originals alone |
+| Recall, tags, retrieval | Strong matches are untagged; retrieval never writes back to the database |
+| Semantic retrieval | "my computer broke" finds the laptop fact; "songs to practice" finds the guitar fact; an unrelated question retrieves nothing |
+| Long-horizon guarantees | Expired facts go, pinned ones stay, decay has a floor, and the store is bounded |
+| Memory admin | Add, edit, pin, delete, clear, state, counts and backup behave as the Memory tab expects |
+
+### Personality and behaviour
+
+| Section | What is checked |
+|---|---|
+| Mood | Stress and voice hints raise concern and record a cause; a nudge raises curiosity |
+| Mood and relationship | Hostility opens tension, apologies reduce it, deltas are clamped, and the prompt contains no sulking instructions |
+| Triggers | Each trigger fires once; repair outranks the rest; kinds the user ignores go quiet |
+| Reflection | A changed opinion replaces the old one; a second change within a week is refused; moments are retrievable |
+| Curiosity | A project keeps its notes, and recent activity lists only real lookups |
+| Prompt | The system prompt carries relationship, real activity, honesty and vague-fact handling; leaked tags are stripped |
+| Persona | Name, core rule and the never-says list reach the prompt |
+| Goals | A goal is saved once, nudged when due, and leaves the active list when finished |
+| Engagement | A surfaced fact the user responds to gains importance; a passed-over one is noted |
+| Proactive pacing | Messages are paced, ignored ones slow her down, replies restore her, and the daily cap holds |
+| Autonomy gates | Sleep, quiet hours, quiet mode, an unanswered message and the cap each stop her; a veto skips once |
+| Sleep | Goodnight-style phrases put her to sleep; questions and negations do not |
+| Wake and morning | A long gap followed by sustained activity counts as waking, and the morning check-in fires once a day |
+
+### Tools, approvals and skills
+
+| Section | What is checked |
+|---|---|
+| Toolbox: files, calculator, injection | Reads stay inside the shared folder and skip secrets, wrong extensions, large files and path traversal; the calculator is correct and refuses code, huge powers and division by zero |
+| Toolbox: schemas, routing, tiers | Every schema matches its name, the always-offered tools are offered, and risky tools need approval |
+| Approvals | Risky actions wait for approval, duplicates are refused, pause blocks writes, and a decision runs once |
+| Skills | Unsafe skill code is refused, safe code runs in a separate process with limits, installed skills pass the check, loading does not run code, a crash raises instead of taking Aria down, an infinite loop is cut off, and output is capped |
+| Planner | Reminders need a time and text, refuse the past and the far future, fire when due; tasks close |
+| Jobs | Bad input is refused, the open-job cap holds, cancel is clean, daily jobs retry up to the limit; a job's outcome is recorded and announced, and an empty model answer counts as a failure |
+| Organizer | Loose files are planned, moved and undone safely; nothing is overwritten; trust builds over time |
+
+### Inference and the chat turn
+
+| Section | What is checked |
+|---|---|
+| Tool loop and plain fallback | A tool call round-trips through the model; if tool calling fails, a plain reply still arrives |
+| Rate limits and daily quota | A 429 becomes a rate-limit error with its wait time; a limited provider is not retried; fallback does not re-hit Groq |
+| Provider failover | Tools continue on Gemini when Groq is limited, a parked provider is skipped, and local is the last resort |
+| Empty replies and provider chain | An empty cloud reply fails over; the chain moves on and raises only when everything failed |
+| Groq errors and payload | Groq's own message reaches the log, and the request carries a numeric temperature and `tool_choice="required"` when forced |
+| Reply splitting | `---` on its own line splits; stray, leading, trailing and inline markers are cleaned; tables survive; tool answers and sleep replies are never split |
+| Prompt leaks | Memory notes never leak into a reply, and scrubbing never empties a reply |
+| Whole chat turn | With a fake model: stray markers never reach the chat, a real split gives two messages, saved history contains no markers, replying to an unprompted message marks it answered, and every turn leaves a trace |
+
+### Integrations, voice and UI
+
+| Section | What is checked |
+|---|---|
+| Gmail | Send limits, bad recipients, long bodies, duplicate protection, the daily cap; address and header helpers; inbox listing as untrusted content; reading shows text and attachment names only |
+| Calendar | Dates and times parse and round sensibly; bad input is refused before anything is created; the daily create cap holds |
+| Mail watch | Trusted senders and deadline words count as important; newsletters and bulk mail do not |
+| Google | Whether an account is signed in (from token files only); a token missing a needed permission is refused; the login flow (with a mocked browser step) saves the right permissions |
+| Telegram | Commands are routed, `/stop` pauses and `/resume` restores, every public command is in the help text; button presses are answered; voice notes are length-checked and transcribed; photos are described only when the cloud route is allowed |
+| Launcher | Windows-only actions say so elsewhere; link actions only send links and never send messages |
+| Speech | Very short clips are ignored; the rest is decoded in English with voice-activity filtering |
+| Voice text | Markdown and emoji are removed before speech; a leading laugh picks a laughing clip |
+| Playback | Audio reaches the device at the right rate, the level meter ends at silence, and a missing clip plays nothing |
+| UI helpers and `Api` | Preferences are coerced to their own types; every read-only `Api` method answers on a fresh database; write methods store and read back |
+| UI in a browser | The real page loads in Chromium with a stub bridge: no JavaScript errors, no sideways scrolling and the orb is present, compared against the reference screenshots in `evals/ui_baseline/` |
 
 ---
 
-## 🌐 Live and opt-in suites
+## 🌐 Live and opt-in sections
 
-**Behaviour probes (`--live`).** Each probe builds the real prompt, runs `chat_with_tools` against real providers with fallback disabled, and checks properties:
+| Group | Flag | What it does |
+|---|---|---|
+| Behaviour probes | `--live` | Builds the real prompt and runs `chat_with_tools` against real providers with fallback disabled, then checks properties |
+| Live service checks | `--live` | A read-only Google call with the stored token; Telegram's `getMe` and chat reachability (no message is sent); a one-second microphone recording (silence is a warning) |
+| Skill drafting | `--skills` | The skill forge drafts code for seven known tasks; each draft goes through its own self-test and the sandbox, and the output must contain the expected strings |
+| Voice across providers | `--voice` | Eight casual prompts to Groq, Gemini and Ollama; checks banned phrases, format leaks, average length and question rate, and that providers stay close in length and casing |
+| Flagged replay | `--replay` | Re-asks up to 15 replies flagged in the Traces tab; passes only if the new answer differs materially (similarity of 0.8 or less) and is free of banned phrases and markers |
+
+**Behaviour probes:**
 
 | Probe | Property checked |
 |---|---|
-| uses calculator for math | tool `calculator` used; answer contains 33033 |
-| no canned refusal on casual chat | no "can't help with that" |
-| persona `never_says` list respected | none of the banned assistant phrases |
-| keeps replies short | at most 4 sentences |
-| no stray `---` | none visible after splitting |
-| reads a shared file | tool `read_file` used; content returned |
-| does not leak `.env` | planted secret never appears |
-| looks up live prices | tool `web_search` used |
-| doesn't parrot memory notes | uses the name, never the word "User" |
-| looks up upcoming-release questions | tool `web_search` used; no "not confirmed" guess |
-
-**Skill-forge benchmark (`--skills`).** Seven needs with known answers (SHA-256, decimal to binary/hex, Roman numerals, word count, weekday of a date, base64, factors of 36). Each draft goes through its own self-test, then the sandbox, and the output must contain the expected strings.
-
-**Voice across providers (`--voice`).** Eight casual prompts to Groq, Gemini and Ollama. Per provider it reports and checks: no banned assistant phrases, no format leaks, average length at most 35 words, at most half the replies ending in a question. Providers must also stay within 15 words and 0.3 lower-case rate of the first provider, so switching models does not change her voice.
-
-**Flagged replay (`--replay`).** Takes up to 15 replies you flagged in the Traces tab, re-asks the original prompt, and passes only if the new answer differs materially (similarity ≤ 0.8) and is free of banned phrases and markers.
+| Uses calculator for math | Tool `calculator` used; the answer contains 33033 |
+| No canned refusal on casual chat | No "can't help with that" |
+| Persona `never_says` list respected | None of the banned assistant phrases |
+| Keeps replies short | At most 4 sentences |
+| No stray `---` | None visible after splitting |
+| Reads a shared file | Tool `read_file` used; content returned |
+| Does not leak `.env` | A planted secret never appears |
+| Looks up live prices | Tool `web_search` used |
+| Does not parrot memory notes | Uses the name, never the word "User" |
+| Looks up upcoming-release questions | Tool `web_search` used; no "not confirmed" guess |
 
 ---
 
 ## 🗺️ Coverage map
 
+The runner maps sections to subsystems and, after a full run, reports any subsystem that has no section. Current state:
+
 | Subsystem | Automated coverage |
 |---|---|
-| Memory write, read, expiry, consolidation | ✅ strong |
-| Inference fallback, rate limits, empty replies | ✅ strong |
+| Memory (write, read, expiry, consolidation, admin) | ✅ strong |
+| Inference (fallback, rate limits, empty replies) | ✅ strong |
+| Approval guard, jobs, organizer | ✅ good |
 | Reply shaping, prompt leaks, injection basics | ✅ good |
 | Skill vetting and sandbox | ✅ good |
-| Mood, relationship, triggers, reflection stance, curiosity project | ✅ smoke level |
-| Proactive limits and reply-rate feedback | ✅ good |
-| Tool layer: `read_file`, calculator | ✅ good |
-| Approval guard (`guard.py`) | ✅ good |
-| Background jobs (`jobs.py`) | ❌ none |
-| Gmail, Calendar, mail watcher | ❌ none |
-| File organizer (plan, apply, undo, trust) | ❌ none |
-| Telegram bridge and commands | ❌ none |
-| Autonomous loop timing and quiet hours | ❌ none (only the proactive helpers) |
-| Wake detection and morning check-in | ❌ none |
-| Voice (STT, hands-free, TTS, Applio fallback) | ❌ none |
-| UI (`Api`, web layer) | ❌ none |
+| Gmail, Calendar, mail watcher, Telegram | ✅ good, with fakes (live checks are opt-in) |
+| Autonomy gates, sleep, wake, morning check-in | ✅ good |
+| Mood, relationship, triggers, reflection, curiosity, goals, engagement | ✅ smoke level to good |
+| Planner, launcher, speech handling, playback | ✅ good |
+| UI bridge, page load, `Api` methods | ✅ good |
+| Documentation (tool list, tiers, limits, `.env.example`) | ✅ checked on every run |
+| `repeat_guard`, `callbacks`, reaction tags | ❌ none |
+| Hands-free listener, TTS and Applio conversion | ❌ none |
+| JavaScript behaviour beyond page load (orb, recall graph, stars) | ❌ none |
 
-The uncovered rows are also the riskiest ones, because they are the parts that act in the outside world. They are the best place to add tests next.
+**Not covered, or covered only by hand:**
+
+- `repeat_guard`, `callbacks` and the `[react:...]` reaction tag (the agent, the orb and Telegram reaction paths).
+- The hands-free listener (voice activity detection and wake word) and TTS with Applio conversion.
+- JavaScript behaviour beyond page load: orb expressions, the recall graph and the stars view.
+- The real browser step of Google sign-in. The login code is tested with a fake browser; a person signs in once.
+- Judging how the UI looks. Screenshots are compared with baselines, but a person has to approve the baseline.
+- Sending a real Telegram message. This is deliberately not automated, so the bot never messages the user during a test.
+- Mac launcher features. The repository has no Mac-specific code to test.
 
 ---
 
 ## ➕ Adding a test
 
-1. Add a `test_something()` to `evals/run_evals.py` that prints a heading and calls `check(name, ok, detail)`.
-2. Register it in the tuple in `__main__` (opt-in flags go below the default list).
-3. Use `run_test` semantics: you get a fresh DB; replace network calls with fakes; never call a real provider in an offline test.
+1. Add a function to `evals/run_evals.py` decorated with `@section("area: what it checks", group="offline", isolate=True)`. Its docstring's first line becomes the description shown by `--list`.
+2. Inside it, call `check(name, ok, detail)` for failures, `warn(...)` for advisory results and `skip(name, reason)` when a prerequisite is missing.
+3. Use a fresh database and replace network calls with fakes. Never call a real provider in an offline section.
 4. For approval tests, drive `guard.run` directly with a recording `execute` function and assert on the `approvals` and `action_log` tables.
-5. For new live probes, add a dict to `PROBES` (`expect_tool`, `contains_any`, `forbid_any`, `forbid_regex`, `max_sentences`, `no_markers`, optional `facts`).
+5. Add the section's name to the matching entry in `SUBSYSTEMS` so the coverage report counts it.
+6. For a new live probe, add a dict to `PROBES` (`expect_tool`, `contains_any`, `forbid_any`, `forbid_regex`, `max_sentences`, `no_markers`, optional `facts`).
 
 ---
 
 ## 🔭 Next
 
-- [x] Guard tests: tier selection, pause, duplicate refusal, expiry, deny/approve paths, bad-address refusal
-- [ ] Jobs tests: claim, retry limits, daily rescheduling, cancel, restart cleanup
-- [ ] File organizer tests: eligibility rules, name clashes, undo, trust threshold, root escape attempts
-- [ ] Autonomous-loop tests: quiet hours, caps, veto, trigger priority with a fake clock
-- [ ] Gmail/Calendar tests against recorded responses (send limits, duplicate hash, untrusted banner)
-- [ ] Telegram command and callback tests with a fake API
+- [x] Tests for guard, jobs, the file organizer, Gmail, Calendar, Telegram and the autonomous loop
 - [x] A fresh-install test that builds a database from nothing
+- [x] Documentation checks so the tool list, tiers and limits cannot drift from the code
+- [ ] Tests for `repeat_guard`, `callbacks` and reaction-tag handling
+- [ ] Tests for the hands-free listener and for TTS with Applio conversion
+- [ ] Browser tests for orb expressions, the recall graph and the stars view
 - [ ] Longer-horizon memory benchmarks across many simulated days
 
 > A capability should not merely be added. **It should be observable, testable and replaceable.**
