@@ -2,7 +2,7 @@
 
 # 🌌 A R I A
 
-### *A personal AI companion and assistant built around continuity.*
+### *A Rather Impressive Assistant.*
 
 ![Status](https://img.shields.io/badge/status-personal%20project-blueviolet?style=for-the-badge)
 ![Python](https://img.shields.io/badge/python-3.10-3776AB?style=for-the-badge&logo=python&logoColor=white)
